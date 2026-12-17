@@ -1,0 +1,20 @@
+# Arquivos de place do Studio (binários grandes; fonte de verdade dos assets fica no Studio/nuvem)
+*.rbxl
+*.rbxlx
+*.rbxl.lock
+*.rbxlx.lock
+
+# Gerados pelo Rojo
+sourcemap.json
+/build/
+
+# Sistema / editor
+.DS_Store
+Thumbs.db
+.backup/
+
+# Pacotes de terceiros (pagos/licenciados; não redistribuir) e arquivos grandes de trabalho
+/temp/
+
+# Configuração local do Claude Code
+.claude/settings.local.json
