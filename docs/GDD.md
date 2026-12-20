@@ -2,13 +2,13 @@
 
 > Documento do dono (versão 1.0, recebida em 17/12/2026). Substitui todo o GDD anterior. Texto original abaixo, sem alterações de conteúdo.
 
-# Catch & Evolve! — Game Design Document
+# Runan Tamers — Game Design Document
 
 **Versão 1.0 | Plataforma Roblox | 17/12/2026**
 
 ## 1. Visão geral
 
-Catch & Evolve! é um RPG multiplayer de aventura, combate, domesticação e coleção de criaturas, inspirado em Palworld.
+Runan Tamers é um RPG multiplayer de aventura, combate, domesticação e coleção de criaturas, inspirado em Palworld.
 
 O jogo apresenta um universo de fantasia medieval colorida, com estilo visual low poly e criaturas chibi.
 

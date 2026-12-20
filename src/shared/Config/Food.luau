@@ -3,16 +3,17 @@
 -- Id do item = Tipo .. Qualidade (ex.: "Veg1", "Sweet3").
 -- Gosto por espécie em Config.Species (Tastes): favorito facilita, "não gosta" dificulta o minigame.
 
-export type FoodType = { Id: string, Icon: string, Color: Color3 }
+export type FoodType = { Id: string, Icon: string, Art: string, Color: Color3 }
 export type Quality = { Index: number, Color: Color3, Stars: number }
-export type Item = { Id: string, Type: string, Quality: number, Price: number?, Icon: string, Color: Color3 }
+-- Icon = emoji (texto corrido); Art = ícone da folha de arte (Config.UiArt, "Food_" .. Id). FoodType.Art = o da qualidade 1.
+export type Item = { Id: string, Type: string, Quality: number, Price: number?, Icon: string, Art: string, Color: Color3 }
 
 local rgb = Color3.fromRGB
 
 local Types: { FoodType } = {
-	{ Id = "Veg", Icon = "🥕", Color = rgb(255, 150, 60) },
-	{ Id = "Meat", Icon = "🍖", Color = rgb(220, 95, 80) },
-	{ Id = "Sweet", Icon = "🍯", Color = rgb(255, 205, 70) },
+	{ Id = "Veg", Art = "Food_Veg1", Icon = "🥕", Color = rgb(255, 150, 60) },
+	{ Id = "Meat", Art = "Food_Meat1", Icon = "🍖", Color = rgb(220, 95, 80) },
+	{ Id = "Sweet", Art = "Food_Sweet1", Icon = "🍯", Color = rgb(255, 205, 70) },
 }
 
 local Qualities: { Quality } = {
@@ -36,7 +37,7 @@ local List: { Item } = {}
 local ById: { [string]: Item } = {}
 for _, t in Types do
 	for _, q in Qualities do
-		local item: Item = { Id = t.Id .. q.Index, Type = t.Id, Quality = q.Index, Price = Prices[q.Index], Icon = Icons[t.Id][q.Index], Color = t.Color }
+		local item: Item = { Id = t.Id .. q.Index, Type = t.Id, Quality = q.Index, Price = Prices[q.Index], Icon = Icons[t.Id][q.Index], Art = `Food_{t.Id}{q.Index}`, Color = t.Color }
 		table.insert(List, item)
 		ById[item.Id] = item
 	end

@@ -1,5 +1,5 @@
 --!strict
--- Ovo inicial (GDD §3 e §17): o jogador vai ao altar da praça e choca o ovo reservado a ele.
+-- Ovo inicial (GDD §3 e §17): o jogador vai ao altar do Jardim dos Ovos e choca o ovo reservado a ele.
 -- O sorteio e a concessão acontecem aqui, no pedido (nada se perde se ele sair no meio).
 -- A criatura só aparece no time no fim da cena (Config.Eggs.Reveal), para não estragar a revelação.
 
@@ -76,9 +76,11 @@ local function hatch(player: Player)
 		CreatureId = id,
 		Reveal = Config.Eggs.Reveal,
 	})
+	local token = id
 	task.delay(Config.Eggs.Reveal, function()
 		hatching[player] = nil
-		if player.Parent then
+		local now = DataService.get(player)
+		if player.Parent and now and now.Creatures[token] then
 			FollowerService.refresh(player)
 			TeamService.refresh(player)
 			SyncService.push(player)
@@ -86,8 +88,41 @@ local function hatch(player: Player)
 	end)
 end
 
+-- Ancião do tutorial: onde ele está (NPC "Anciao" da vila).
+function EggService.elderPosition(): Vector3?
+	local world = workspace:FindFirstChild("World")
+	local hub = world and world:FindFirstChild("Hub")
+	local npcs = hub and hub:FindFirstChild("NPCs")
+	local elder = npcs and npcs:FindFirstChild("Anciao")
+	return if elder and elder:IsA("Model") then elder:GetPivot().Position else nil
+end
+
+-- Fim da conversa com o Ancião: o ovo vai para a bolsa do jogador (Gift -> Egg).
+local function takeEgg(player: Player)
+	local data = DataService.get(player)
+	if not data or data.Starter ~= "Gift" then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local elder = EggService.elderPosition()
+	if not root or not elder or (root.Position - elder).Magnitude > Config.Eggs.ElderRange then
+		return
+	end
+	data.Starter = "Egg"
+	log:info(`ovo entregue pelo Ancião: {player.UserId}`)
+	SyncService.fx(player, "EggGiven", {})
+	SyncService.push(player)
+end
+
+-- SÓ STUDIO (DevReset): libera um novo pedido na hora, mesmo no meio da cena anterior.
+function EggService.forget(player: Player)
+	hatching[player] = nil
+end
+
 function EggService.Start()
 	Remote.on("HatchEgg", { capacity = 2, refill = 0.5 }, hatch)
+	Remote.on("TakeEgg", { capacity = 2, refill = 0.5 }, takeEgg)
 	game:GetService("Players").PlayerRemoving:Connect(function(player)
 		hatching[player] = nil
 	end)

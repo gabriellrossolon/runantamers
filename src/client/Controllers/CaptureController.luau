@@ -16,14 +16,14 @@ local Config = require(Shared.Config)
 local Net = require(Shared.Net)
 local Commands = require(script.Parent.Parent.Lib.Commands)
 local Locale = require(Shared.Locale)
-local Format = require(Shared.Util.Format)
 local Formulas = require(Shared.Util.Formulas)
-local CreatureVisual = require(Shared.CreatureVisual)
 local Theme = require(script.Parent.Parent.UI.Theme)
 local Build = require(script.Parent.Parent.UI.Build)
+local Art = require(script.Parent.Parent.UI.Art)
 local PanelLib = require(script.Parent.Parent.UI.Panel)
 local Audio = require(script.Parent.Parent.Lib.Audio)
 local Juice = require(script.Parent.Parent.Lib.Juice)
+local TameReveal = require(script.Parent.Parent.UI.TameReveal)
 local WorldFxController = require(script.Parent.WorldFxController)
 local StateController = require(script.Parent.StateController)
 
@@ -362,7 +362,7 @@ local function throwFood(hit: boolean, perfect: boolean?)
 		Parent = Juice.folder(),
 	})
 	local bb = Build.new("BillboardGui", { Size = UDim2.fromScale(2.6, 2.6), LightInfluence = 0, AlwaysOnTop = true, Parent = carrier })
-	local icon = Build.text({ Size = UDim2.fromScale(1, 1), Text = item and item.Icon or "🍖", MaxTextSize = 80, TextStrokeTransparency = 1, Parent = bb })
+	local icon = Art.icon(item and item.Art or "Food_Meat1", { Size = UDim2.fromScale(1, 1), Parent = bb })
 	local target = if hit then to else to + (to - from).Unit * 3 + Vector3.new(math.random(-2, 2), -2.5, math.random(-2, 2))
 	local mid = from:Lerp(target, 0.5) + Vector3.new(0, 4, 0)
 	local duration = 0.32
@@ -462,7 +462,7 @@ local function openPicker(payload: any)
 	local list = {}
 	for id, count in (data and data.Food or {}) do
 		local item = Config.Food.ById[id]
-		if item and count > 0 then
+		if item and count > 0 and (payload.Species ~= "Runebark" or id == Config.Runebark.Fruit) then
 			table.insert(list, { Item = item, Count = count, Taste = knownTaste(payload.Species, item.Type) })
 		end
 	end
@@ -483,18 +483,22 @@ local function openPicker(payload: any)
 		local card = Build.button({ Name = item.Id, Size = UDim2.fromOffset(112, 150), LayoutOrder = i, Color = Theme.BgLight }, nil)
 		card.Text = ""
 		card.Parent = pickerRow
-		local stroke = card:FindFirstChildOfClass("UIStroke") :: UIStroke
-		stroke.Color = Config.Food.Qualities[item.Quality].Color
-		stroke.Thickness = 3
-		stroke.Transparency = 0
-		Build.text({ Name = "Icon", Size = UDim2.new(1, 0, 0, 58), Position = UDim2.fromOffset(0, 6), Text = item.Icon, MaxTextSize = 50, Parent = card })
+		-- Carta (arte do lote 1) na cor da qualidade, no lugar da gema de botão.
+		-- (A gema do botão some; a escala dela acompanha a altura e engordaria os cantos da carta.)
+		local gem = card:FindFirstChild("Skin") :: ImageLabel
+		gem.Visible = false
+		Art.frame("Card", {
+			Name = "CardSkin", ZIndex = 0, Parent = card,
+			ImageColor3 = Config.Food.Qualities[item.Quality].Color:Lerp(Color3.new(1, 1, 1), 0.4),
+		}, 0.16)
+		Art.icon(item.Art, { Name = "Icon", AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(58, 58), Position = UDim2.new(0.5, 0, 0, 6), ZIndex = 2, Parent = card })
 		Build.text({ Name = "FoodName", Size = UDim2.new(1, -8, 0, 20), Position = UDim2.fromOffset(4, 66), Text = Locale.t(`food.{item.Id}`), MaxTextSize = 16, Parent = card })
 		Build.text({ Name = "Stars", Size = UDim2.new(1, -8, 0, 14), Position = UDim2.fromOffset(4, 86), Text = string.rep("★", item.Quality), TextColor3 = Config.Food.Qualities[item.Quality].Color, MaxTextSize = 14, Parent = card })
 		local tag = Build.new("Frame", {
 			Name = "Taste",
 			AnchorPoint = Vector2.new(0.5, 1),
-			Position = UDim2.new(0.5, 0, 1, -8),
-			Size = UDim2.new(1, -16, 0, 26),
+			Position = UDim2.new(0.5, 0, 1, -12),
+			Size = UDim2.new(1, -24, 0, 26),
 			BackgroundColor3 = Theme.BgDark,
 			Parent = card,
 		}, { Build.corner(UDim.new(1, 0)), Build.stroke(badge.Color, 2) })
@@ -559,14 +563,14 @@ local function open(payload: any)
 	titleLabel.Text = Locale.t("cap.feedTitle", { species = payload.Species })
 	titleLabel.TextColor3 = color
 	local item = Config.Food.ById[payload.FoodId]
-	local icon = indicator:FindFirstChild("Icon") :: TextLabel?
+	local icon = indicator:FindFirstChild("Icon") :: ImageLabel?
 	if icon and item then
-		icon.Text = item.Icon
+		Art.setIcon(icon, item.Art)
 	end
 	local badge = TASTE_BADGE[payload.Taste or "Like"]
 	local bits = { Locale.t(`rarity.{payload.Rarity}`), `{badge.Text} {Locale.t("taste." .. (payload.Taste or "Like"))}` }
-	if payload.Mutation ~= "Normal" then
-		table.insert(bits, Locale.t(`mut.{payload.Mutation}`))
+	if payload.Variant then
+		table.insert(bits, `{Locale.t("var.tag")} {Locale.t(`var.adj.{payload.Variant}`)}`)
 	end
 	if payload.Size ~= "Normal" then
 		table.insert(bits, Locale.t(`size.{payload.Size}`))
@@ -628,136 +632,6 @@ local function attempt()
 	end
 	Build.pop(indicator, 0.5)
 	Commands.feedAttempt(session.SessionId)
-end
-
--- Carta de recompensa no centro da tela, depois voa até o botão de Criaturas.
-local function rewardCard(payload: any)
-	local color = rarityColor(payload.Rarity)
-	local card = Build.new("Frame", {
-		Name = "Reward",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.45),
-		Size = UDim2.fromOffset(280, 340),
-		BackgroundColor3 = Color3.new(1, 1, 1),
-		ZIndex = 30,
-		Parent = gui,
-	}, {
-		Build.corner(Theme.Corner),
-		Build.gradient(Color3.new(color.R * 0.55, color.G * 0.55, color.B * 0.55), Theme.BgDark),
-		Build.stroke(color, 4),
-	})
-	-- Raios girando atrás da carta.
-	local rays = Build.text({
-		Name = "Rays",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.36),
-		Size = UDim2.fromOffset(420, 420),
-		Text = "✺",
-		TextColor3 = color,
-		TextTransparency = 0.55,
-		MaxTextSize = 400,
-		ZIndex = 29,
-		Parent = card,
-	})
-	local viewport = Build.new("ViewportFrame", {
-		Size = UDim2.new(1, -20, 0, 180),
-		Position = UDim2.fromOffset(10, 18),
-		BackgroundTransparency = 1,
-		Ambient = Color3.fromRGB(210, 210, 220),
-		ZIndex = 31,
-		Parent = card,
-	})
-	local model = CreatureVisual.model(payload.Species)
-	CreatureVisual.applyVariants(model, payload.Species, payload.Mutation, payload.Size, false)
-	local _, size = model:GetBoundingBox()
-	model.Parent = viewport
-	local cam = Instance.new("Camera")
-	cam.FieldOfView = 40
-	local r = size.Magnitude / 2
-	cam.CFrame = CFrame.lookAt(Vector3.new(0, r * 0.3, -r * 2.8), Vector3.zero)
-	cam.Parent = viewport
-	viewport.CurrentCamera = cam
-
-	local header = if payload.IsNew then Locale.t("cap.new") else Locale.t("cap.result.Success")
-	Build.text({ Size = UDim2.new(1, -20, 0, 34), Position = UDim2.fromOffset(10, -40), Text = header, TextColor3 = Theme.Gold, MaxTextSize = 34, ZIndex = 32, Parent = card })
-	Build.text({ Size = UDim2.new(1, -20, 0, 38), Position = UDim2.fromOffset(10, 200), Text = payload.Species, TextColor3 = color, MaxTextSize = 36, ZIndex = 32, Parent = card })
-	local bits = { Locale.t(`rarity.{payload.Rarity}`) }
-	if payload.Mutation ~= "Normal" then
-		table.insert(bits, Locale.t(`mut.{payload.Mutation}`))
-	end
-	if payload.Size ~= "Normal" then
-		table.insert(bits, Locale.t(`size.{payload.Size}`))
-	end
-	Build.text({ Size = UDim2.new(1, -20, 0, 24), Position = UDim2.fromOffset(10, 240), Text = table.concat(bits, " • "), TextColor3 = Theme.Text, MaxTextSize = 22, ZIndex = 32, Parent = card })
-	local power = Formulas.creaturePower({ Species = payload.Species, Mutation = payload.Mutation, Size = payload.Size })
-	Build.text({ Size = UDim2.new(1, -20, 0, 28), Position = UDim2.fromOffset(10, 274), Text = `💪 {Locale.t("inv.strength", { n = Format.number(power) })}`, TextColor3 = Color3.fromRGB(255, 170, 120), MaxTextSize = 26, ZIndex = 32, Parent = card })
-
-	local scale = Build.scaleOf(card)
-	scale.Scale = 0
-	TweenService:Create(scale, TweenInfo.new(0.6, Enum.EasingStyle.Elastic), { Scale = 1 }):Play()
-
-	-- Primeira captura: dica do próximo passo, com a seta apontando pro botão Criaturas.
-	if payload.TutorialHint then
-		local tip = Build.text({
-			Name = "Tip",
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 1, 14),
-			Size = UDim2.fromOffset(360, 44),
-			Text = "⬅ " .. Locale.t("hint.equip"),
-			BackgroundColor3 = Theme.Gold,
-			BackgroundTransparency = 0,
-			TextColor3 = Theme.BgDark,
-			TextStrokeTransparency = 1,
-			MaxTextSize = 22,
-			ZIndex = 33,
-			Parent = card,
-		})
-		Build.corner(UDim.new(0, 22)).Parent = tip
-		Build.padding(6).Parent = tip
-		local tipScale = Build.scaleOf(tip)
-		tipScale.Scale = 0
-		task.delay(0.7, function()
-			if tip.Parent then
-				TweenService:Create(tipScale, TweenInfo.new(0.5, Enum.EasingStyle.Elastic), { Scale = 1 }):Play()
-				Audio.play("Sparkle", { pitch = 1.3 })
-			end
-		end)
-	end
-
-	local alive = true
-	local spin = RunService.PreRender:Connect(function()
-		local t = os.clock()
-		rays.Rotation = t * 40
-		model:PivotTo(CFrame.new(0, -size.Y / 2 + math.sin(t * 3) * 0.2, 0) * CFrame.Angles(0, t * 1.5, 0))
-	end)
-	task.delay(if payload.TutorialHint then 4.2 else 2.6, function()
-		if not alive then
-			return
-		end
-		alive = false
-		spin:Disconnect()
-		-- A carta voa até a fileira do time (o estábulo de verdade fica na vila).
-		local battleGui = Players.LocalPlayer.PlayerGui:FindFirstChild("Battle")
-		local target = battleGui and battleGui:FindFirstChild("Team", true) :: GuiObject?
-		if target then
-			local dest = (target.AbsolutePosition + target.AbsoluteSize / 2) / uiScale.Scale
-			TweenService:Create(card, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
-				Position = UDim2.fromOffset(dest.X, dest.Y),
-			}):Play()
-			local shrink = TweenService:Create(scale, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.In), { Scale = 0.1 })
-			shrink.Completed:Once(function()
-				card:Destroy()
-				Build.pop(target, 0.3)
-				Audio.play("Equip", { pitch = 1.3 })
-				if not session then
-					gui.Enabled = false
-				end
-			end)
-			shrink:Play()
-		else
-			card:Destroy()
-		end
-	end)
 end
 
 local function onUpdate(update: any)
@@ -833,27 +707,34 @@ local function onEnded(result: any)
 	lassoStop(result.Result == "Success")
 	close()
 	if result.Result == "Success" then
-		Audio.play("CaptureSuccess")
-		local rarityIndex = Config.Rarities[rarity].Index
-		if rarityIndex >= 3 then
-			Audio.play("RareReveal")
-		end
-		if result.IsNew then
-			task.delay(0.3, function()
-				Audio.play("Fanfare")
+		-- Primeira vez da espécie (ou a primeira captura do tutorial): revelação completa.
+		-- Repetida: notificação compacta, rápida, sem travar o jogo (pedido do dono, 19/12/2026).
+		local color = rarityColor(rarity)
+		local reveal = {
+			Species = result.Species, Variant = result.Variant, Size = result.Size,
+			Rarity = result.Rarity, Level = result.Level, TutorialHint = tutorialCapture,
+		}
+		if result.IsNew or tutorialCapture then
+			Juice.shake(0.45)
+			Juice.fovPunch(-8, 0.7)
+			if pos then
+				Juice.burst(pos, color, 40, "star")
+				Juice.burst(pos, Color3.new(1, 1, 1), 30, "confetti")
+				Juice.shockwave(pos - Vector3.new(0, 2.5, 0), color, 14)
+			end
+			TameReveal.epic(reveal)
+		else
+			Juice.shake(0.18)
+			Juice.fovPunch(-4, 0.4)
+			if pos then
+				Juice.burst(pos, color, 18, "star")
+				Juice.shockwave(pos - Vector3.new(0, 2.5, 0), color, 9)
+			end
+			TameReveal.toast(reveal, function()
+				local InventoryController = require(script.Parent.InventoryController) :: any
+				InventoryController.open()
 			end)
 		end
-		Juice.flash(Color3.new(1, 1, 1), 0.55)
-		Juice.shake(0.5)
-		Juice.fovPunch(-8, 0.7)
-		if pos then
-			Juice.burst(pos, rarityColor(rarity), 40, "star")
-			Juice.burst(pos, Color3.new(1, 1, 1), 30, "confetti")
-			Juice.shockwave(pos - Vector3.new(0, 2.5, 0), rarityColor(rarity), 14)
-		end
-		gui.Enabled = true
-		result.TutorialHint = tutorialCapture
-		rewardCard(result)
 	else
 		local key = `cap.result.{result.Result}`
 		local NotifyController = require(script.Parent.NotifyController) :: any
@@ -895,14 +776,11 @@ function CaptureController.Init()
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 1, -24),
 		Size = UDim2.fromOffset(560, 250),
-		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 1,
 		Parent = gui,
-	}, {
-		Build.corner(Theme.Corner),
-		Build.gradient(Theme.BgLight, Theme.BgDark),
-		Build.stroke(Theme.Gold, 3),
 	})
-	titleLabel = Build.text({ Name = "Title", Size = UDim2.new(1, -20, 0, 38), Position = UDim2.fromOffset(10, 8), MaxTextSize = 36, Parent = root })
+	Art.frame("Panel", { Name = "Skin", ZIndex = 0, Parent = root }, 0.24)
+	titleLabel = Build.text({ Name = "Title", Size = UDim2.new(1, -40, 0, 36), Position = UDim2.fromOffset(20, 14), MaxTextSize = 36, Parent = root })
 	subLabel = Build.text({ Name = "Sub", Size = UDim2.new(1, -20, 0, 22), Position = UDim2.fromOffset(10, 44), TextColor3 = Theme.TextDim, MaxTextSize = 20, Parent = root })
 
 	bar = Build.new("Frame", {
@@ -930,7 +808,7 @@ function CaptureController.Init()
 		ZIndex = 5,
 		Parent = bar,
 	}, { Build.corner(UDim.new(1, 0)), Build.stroke(Color3.new(0, 0, 0), 2, 0.3) })
-	Build.text({ Name = "Icon", Size = UDim2.fromScale(0.86, 0.86), Position = UDim2.fromScale(0.07, 0.07), Text = "🍖", ZIndex = 6, TextStrokeTransparency = 1, MaxTextSize = 40, Parent = indicator })
+	Art.icon("Food_Meat1", { Name = "Icon", Size = UDim2.fromScale(0.86, 0.86), Position = UDim2.fromScale(0.07, 0.07), ZIndex = 6, Parent = indicator })
 	readyLabel = Build.text({ Name = "Ready", Size = UDim2.fromScale(1, 1), Text = "", ZIndex = 8, TextColor3 = Theme.Gold, MaxTextSize = 30, Parent = bar })
 
 	hintLabel = Build.text({
@@ -981,15 +859,16 @@ function CaptureController.Init()
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 1, -24),
 		Size = UDim2.fromOffset(680, 250),
-		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 1,
 		Visible = false,
 		Parent = gui,
-	}, { Build.corner(Theme.Corner), Build.gradient(Theme.BgLight, Theme.BgDark), Build.stroke(Theme.Gold, 3) })
-	pickerTitle = Build.text({ Name = "Title", Size = UDim2.new(1, -150, 0, 36), Position = UDim2.fromOffset(16, 8), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Theme.Gold, MaxTextSize = 30, Parent = picker })
+	})
+	Art.frame("Panel", { Name = "Skin", ZIndex = 0, Parent = picker }, 0.24)
+	pickerTitle = Build.text({ Name = "Title", Size = UDim2.new(1, -170, 0, 34), Position = UDim2.fromOffset(24, 14), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Theme.Gold, MaxTextSize = 30, Parent = picker })
 	local scroller = Build.new("ScrollingFrame", {
 		Name = "Foods",
-		Position = UDim2.fromOffset(12, 52),
-		Size = UDim2.new(1, -24, 0, 166),
+		Position = UDim2.fromOffset(18, 52),
+		Size = UDim2.new(1, -36, 0, 164),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 6,
@@ -1006,7 +885,7 @@ function CaptureController.Init()
 		Name = "Cancel",
 		Text = Locale.t("cap.flee"),
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -14, 0, 10),
+		Position = UDim2.new(1, -20, 0, 14),
 		Size = UDim2.fromOffset(120, 36),
 		Color = Theme.Locked,
 		TextSize = 18,
@@ -1016,14 +895,14 @@ function CaptureController.Init()
 			Commands.cancelCapture("")
 		end
 	end)
-	local pt = Build.new("Frame", { Name = "Timer", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -10), Size = UDim2.new(1, -32, 0, 6), BackgroundColor3 = Theme.BgDark, Parent = picker }, { Build.corner(UDim.new(1, 0)) })
+	local pt = Build.new("Frame", { Name = "Timer", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -18), Size = UDim2.new(1, -48, 0, 6), BackgroundColor3 = Theme.BgDark, Parent = picker }, { Build.corner(UDim.new(1, 0)) })
 	pickerTimer = Build.new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Gold, Parent = pt }, { Build.corner(UDim.new(1, 0)) })
 
 	hitButton = Build.button({
 		Name = "Hit",
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -12),
-		Size = UDim2.fromOffset(260, 66),
+		Position = UDim2.new(0.5, 0, 1, -18),
+		Size = UDim2.fromOffset(260, 62),
 		Color = Theme.Gold,
 		TextSize = 34,
 		Silent = true,

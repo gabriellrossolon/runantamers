@@ -2,7 +2,7 @@
 
 > Documento do dono (recebido em 17/12/2026). **Escopo do MVP congelado.** Texto original abaixo, sem alterações de conteúdo.
 
-# Catch & Evolve! — MVP
+# Runan Tamers — MVP
 
 ## 1. Objetivo
 
@@ -52,9 +52,12 @@ Preservar os sistemas já implementados e funcionais, realizando melhorias quand
 - Pode receber dano durante batalhas.
 - Uma magia equipada por vez.
 - Magias limitadas por cooldown, sem consumo de mana.
+- **Grimório (dono, 20/12/2026): Fragmentos + Maestria entram no MVP.** Magias não se compram nem se aprendem de graça: cada vitória (derrotar ou domar) pode soltar um fragmento de runa de uma magia ainda não aprendida (o elemento do Runan vencido puxa a magia daquele elemento; o chefe sempre solta). Com todos os fragmentos (3 nas comuns, 5 na rara), a Lyra decifra a magia. O Pulso continua grátis. Cada magia sobe de Maestria 1 a 5 só de ser usada em luta: níveis 2 e 4 dão força, 3 e 5 mudam a forma. Números em `Config/Spells` (PROVISÓRIO).
+- **Reações Elementais (dono, 20/12/2026): exceção no MVP.** Golpes com elemento (Runan, poder ou magia) dão cargas no selvagem; com 3 cargas ele ganha o estado do elemento (Queimando, Molhado, Enraizado, Eletrizado, Envenenado, Gélido, Rachado). Um elemento certo num alvo com estado dispara uma reação (Eletrocutar, Raiz em Chamas, Vapor, Congelar, Estilhaçar, Combustão Tóxica, Murchar) e consome o estado. Só nos selvagens/boneco; o chefe resiste a prender e congelar. Magias novas: Vinhas (Silvestre) e Faísca (Arcano), por fragmentos. Números em `Config/Reactions` (PROVISÓRIO).
+- **Laboratório de Fusão (dono, 20/12/2026): exceção no MVP.** Prédio novo na cidade (leste, atrás do Mercado). Gacha de fusão: 2 Runans de Nv. 15+ entram nas cápsulas e somem; nasce 1 Runan sorteado (raridade pelas chances da raridade mais alta dos pais, mostradas na tela; espécie do mesmo elemento pesa mais). Custo: essência + 1 Núcleo Rúnico (cai do chefe e, às vezes, de Runans raros). Cutscene própria, pulável. O Bestiário marca as espécies que saíram de fusão. Antes do lançamento: mais espécies e espécies exclusivas de fusão (a decidir). Números em `Config/Lab` (PROVISÓRIO).
 - Retorno à cidade ao morrer.
 - Perda parcial de Gold ao morrer.
-- Sem sistema de níveis ou XP no MVP.
+- ~~Sem sistema de níveis ou XP no MVP.~~ **Exceção do dono (19/12/2026): nível, XP e árvore de habilidades do Domador entram no MVP.** O XP vem das mesmas vitórias do time. Cada nível dá 1 ponto nas constelações de Sobrevivência, Exploração e Magia. Desde 20/12/2026, todos os talentos afetam apenas o Domador. Números em `Config/Levels` e `Config/Talents` (PROVISÓRIO).
 
 ## 7. Domesticação
 
@@ -109,6 +112,7 @@ As relações e os multiplicadores serão definidos posteriormente.
 
 ## 11. Ascensão
 
+- Nome no jogo (dono, 20/12/2026): **Ascender** / Santuário da Ascensão. "Fusão" fica reservado para outra mecânica futura (o código ainda usa "fuse" internamente).
 - Combinar três criaturas da mesma espécie e quantidade de estrelas.
 - A criatura principal recebe uma estrela adicional.
 - As outras duas criaturas são consumidas.
@@ -116,7 +120,8 @@ As relações e os multiplicadores serão definidos posteriormente.
 - Limite de cinco estrelas.
 - Quatro e cinco estrelas são obtidas exclusivamente por ascensão.
 - Efeitos visuais progressivos conforme as estrelas.
-- Sem evolução física ou níveis de criatura no MVP.
+- Sem evolução física no MVP.
+- **Exceção do dono (19/12/2026): níveis e XP das criaturas entram no MVP.** Selvagens nascem num nível da faixa do bioma/sub-bioma, a criatura domada vem nesse nível, e cada vitória (derrotar ou domar) dá XP igual a todo o time equipado. Nível maior = mais força e vida. Números em `Config/Levels` (PROVISÓRIO).
 
 ## 12. Coleção e bestiário
 
@@ -125,14 +130,14 @@ As relações e os multiplicadores serão definidos posteriormente.
 - Bestiário com registro das espécies domesticadas.
 - Informações completas da espécie desbloqueadas após a primeira captura.
 - Venda de criaturas para NPCs.
-- Liberação de criaturas na natureza sem recompensa.
+- ~~Liberação de criaturas na natureza sem recompensa.~~ **Fora do MVP (dono, 20/12/2026):** sem sentido; para se desfazer de um Runan, ele vira essência (botão **Transmutar** do Estábulo; antes chamado Vender — dono, 20/12/2026: não é venda, é transformar em essência).
 
 ## 13. Economia
 
 - Gold como moeda principal.
 - Gold obtido ao derrotar e vender criaturas.
 - Comerciantes de alimentos.
-- Aquisição de magias básicas.
+- ~~Aquisição de magias básicas.~~ Magias vêm de fragmentos (seção 6), não de compra.
 - Compra de recursos disponíveis no MVP.
 
 ## 14. Hospital e recuperação
@@ -166,6 +171,12 @@ As relações e os multiplicadores serão definidos posteriormente.
 - Feedback visual de conclusão.
 - Introdução ao combate, domesticação, gerenciamento da equipe e ascensão.
 - Evitar interrupções excessivas na gameplay.
+- Tutorial novo (dono, 19/12/2026):
+  - um NPC novo, só do tutorial, guia o jogador: diálogo curto com retrato e botão de pular;
+  - ele diz quem você é (um Domador), conta um pouco de lore e entrega o primeiro ovo;
+  - o ovo vai para uma bolsa simples de ovos; no Jardim, o jogador põe o ovo no pedestal e choca;
+  - a batalha se aprende na Floresta, contra um Runan fraco perto da entrada, com dicas na hora certa e sem pausar o jogo;
+  - no fim, o jogador escolhe entre domar (gasta comida) e derrotar (ganha ouro).
 
 ## 18. Salvamento e reconexão
 
@@ -179,9 +190,9 @@ As relações e os multiplicadores serão definidos posteriormente.
 
 As seguintes funcionalidades serão consideradas para futuras atualizações:
 
-- Níveis e XP das criaturas.
-- Níveis e XP do Domador.
-- Maturidade e evolução física.
+- ~~Níveis e XP das criaturas.~~ Entrou no MVP por exceção do dono (19/12/2026), ver §11.
+- ~~Níveis e XP do Domador.~~ Entrou no MVP por exceção do dono (19/12/2026), ver §6.
+- ~~Maturidade e evolução física.~~ Pedido do dono (19/12/2026): a evolução física entra agora. São 3 estágios (Filhote → Jovem → Adulto), e a criatura evolui sozinha no Nv. 15 e no Nv. 30. Muda só o modelo e o tamanho. O sistema fica aguardando os modelos de cada estágio. Requisito extra (Essência do elemento, drop raro) fica para o futuro. Detalhes no TODO.md item 21.
 - Novos métodos de aprendizado de magias.
 - Múltiplas magias equipadas.
 - Expansão do estábulo.
@@ -214,6 +225,10 @@ Itens que já existiam no jogo e passam a fazer parte do MVP:
 
 Removidos: bônus de contra-ataque e crítico por precisão da magia; drop de alimento ao derrotar.
 
+Adição de 19/12/2026: **montaria do Domador**. Um Disco Rúnico que todo Domador tem e conjura a qualquer hora fora de luta, só para se locomover mais rápido; sem vantagem em combate ou economia. Outras montarias e skins ficam para depois. Números em `Config/Mount` (PROVISÓRIO).
+
+Adição de 19/12/2026: **níveis e XP das criaturas** (ver §11). Também em 19/12/2026: **nível, XP e árvore de habilidades do Domador** (ver §6).
+
 ## 20. Requisitos para lançamento
 
 - Loop principal de gameplay completamente funcional.
@@ -232,4 +247,12 @@ Valores de atributos, danos, cooldowns, probabilidades, preços, recompensas e d
 
 As seis espécies do MVP foram confirmadas: Mossy, Shroom, Bark, Grumble, Sylvar e Void.
 
+Nome do jogo (dono, 19/12/2026): **Runan Tamers** (antes Catch & Evolve!).
+
+Nome das criaturas (dono, 19/12/2026): **Runan** (plural Runans), em PT e EN. Ex.: "domei um Runan".
+
+Raridades da Floresta (dono, 19/12/2026): Mossy e Shroom Comuns, Bark Incomum, Grumble Raro, Sylvar Épico; Runebark segue Lendário (chefe) e Void Secreto.
+
 O escopo de funcionalidades do MVP está congelado.
+
+- **Decisão do dono (20/12/2026): a moeda passa a se chamar Essência** (antes "ouro"). Executar um Runan atordoado (tecla F ou o Pulso) o desfaz em essência, que voa até o Domador; o contador sobe ao vivo conforme a essência é absorvida. No código o campo continua `Gold` (save e servidor sem mudança); só nome, cor e ícone mudaram.

@@ -1,6 +1,6 @@
 --!strict
 -- Ovo inicial (GDD §3 e §17), só visual: o servidor (EggService) sorteia e concede.
---  * Quem ainda não chocou vê o SEU ovo reservado no altar do centro da praça, com círculo mágico,
+--  * Quem ainda não chocou vê o SEU ovo reservado no altar do Jardim dos Ovos, com círculo mágico,
 --    brilho e o prompt "Chocar".
 --  * Ao chocar, roda a cena: câmera de cinema, faixas pretas, o ovo treme cada vez mais, racha,
 --    vaza luz da cor da raridade (a aura revela a raridade antes da criatura), sobe e explode;
@@ -28,6 +28,7 @@ local Juice = require(script.Parent.Parent.Lib.Juice)
 local Commands = require(script.Parent.Parent.Lib.Commands)
 local StateController = require(script.Parent.StateController)
 local MusicController = require(script.Parent.MusicController)
+local HudController = require(script.Parent.HudController)
 
 local EggController = {}
 
@@ -106,7 +107,17 @@ local function setPromptVisible(on: boolean)
 	end
 end
 
+local place: any = nil -- pedestal esperando o ovo da bolsa (Trove)
+
+local function clearPlace()
+	if place then
+		place:clean()
+		place = nil
+	end
+end
+
 local function clearIdle()
+	clearPlace()
 	if idle then
 		idle.Trove:clean()
 		idle = nil
@@ -155,8 +166,8 @@ local function showIdle()
 	glint.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.4, 0.5), NumberSequenceKeypoint.new(1, 0) })
 	glint.Parent = shell
 
-	-- Círculo mágico no chão da praça, girando devagar.
-	-- Altura do piso: o disco de runas do santuário (sem CanQuery, o raio não o vê) ou a praça.
+	-- Círculo mágico no chão do jardim, girando devagar.
+	-- Altura do piso: o disco de runas do santuário (sem CanQuery, o raio não o vê) ou o piso do jardim.
 	local ground = groundBelow((altar :: Model):GetPivot().Position + Vector3.new(6.5, 0, 0), { altar, egg, localPlayer.Character :: Instance })
 	local floorY = ground.Y
 	for _, part in ((altar :: Model).Parent :: Instance):GetChildren() do
@@ -190,16 +201,61 @@ local function showIdle()
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ActionText = Locale.t("egg.prompt")
 	prompt.ObjectText = Locale.t("egg.object")
-	prompt.HoldDuration = 0.5
+	prompt.HoldDuration = Config.Eggs.HoldTime
 	prompt.MaxActivationDistance = 12
 	prompt.RequiresLineOfSight = false
 	prompt.Style = Enum.ProximityPromptStyle.Custom
 	prompt:SetAttribute("Kind", "Egg")
 	prompt.Parent = shell
-	trove:add(prompt.Triggered:Connect(function()
+
+	-- Carga (segurar E): o ovo treme cada vez mais, brilha, sobe um pouco e estala; soltar antes
+	-- o acalma e mostra a dica. charge vai de 0 a 1 e é lido pela animação do ovo lá embaixo.
+	local charge = 0
+	local holding = false
+	local holdStart = 0
+	local nextTick = 0
+	local lastHint = 0
+	local function hint()
+		if os.clock() - lastHint < 1.2 then
+			return
+		end
+		lastHint = os.clock()
+		Juice.worldText(shell.Position + Vector3.new(0, shell.Size.Y * 0.5 + 0.6, 0), Locale.t("egg.hold"), Theme.Gold, 34)
+	end
+	trove:add(prompt.PromptButtonHoldBegan:Connect(function()
 		if playing then
 			return
 		end
+		holding = true
+		holdStart = os.clock()
+		nextTick = 0
+		Audio.play("EggShimmer", { volume = 0.35, pitch = 1.2 })
+		Juice.burst(shell.Position, Color3.fromRGB(170, 230, 255), 8, "spark", 0.7)
+	end))
+	trove:add(prompt.PromptButtonHoldEnded:Connect(function()
+		if not holding then
+			return
+		end
+		holding = false
+		if playing or prompt.Enabled == false then
+			return -- completou: o Triggered cuida
+		end
+		-- Soltou antes: o ovo assenta, com um "puf" e a dica.
+		Audio.play("UiHover", { pitch = 0.8, volume = 0.5 })
+		Juice.burst(shell.Position - Vector3.new(0, shell.Size.Y * 0.3, 0), Color3.fromRGB(200, 220, 240), 6, "dust", 0.6)
+		hint()
+	end))
+	trove:add(prompt.Triggered:Connect(function()
+		holding = false
+		if playing then
+			return
+		end
+		-- Completou: estouro de luz na hora, antes da resposta do servidor abrir a cena.
+		charge = 1
+		Juice.burst(shell.Position, Color3.fromRGB(190, 240, 255), 26, "star", 1.2)
+		Juice.shockwave(Vector3.new(shell.Position.X, circle.Position.Y + 0.1, shell.Position.Z), Color3.fromRGB(150, 225, 255), 9)
+		Juice.flash(Color3.fromRGB(200, 240, 255), 0.18)
+		Audio.play("EggCrack", { volume = 1, pitch = 1.1 })
 		prompt.Enabled = false
 		waitingSince = os.clock()
 		Audio.play("UiClick")
@@ -219,15 +275,127 @@ local function showIdle()
 			return
 		end
 		local t = os.clock() - t0
+		-- Carga: sobe enquanto segura; cai rápido ao soltar.
+		local target = if holding then math.clamp((os.clock() - holdStart) / Config.Eggs.HoldTime, 0, 1) else 0
+		charge = if holding then target else math.max(0, charge - 0.08)
+		if holding and os.clock() >= nextTick then
+			-- Estalos cada vez mais rápidos e agudos.
+			nextTick = os.clock() + 0.42 - charge * 0.3
+			Audio.playAt("EggCrack", shell.Position, { volume = 0.25 + charge * 0.5, pitch = 0.9 + charge * 0.6 })
+			Juice.burst(shell.Position + Vector3.new(0, shell.Size.Y * 0.2, 0), Color3.fromRGB(170, 230, 255):Lerp(Color3.new(1, 1, 1), charge), 3 + math.floor(charge * 6), "spark", 0.5 + charge * 0.5)
+		end
 		local cycle = t % 4.5
 		local wobble = if cycle < 0.6 then math.sin(cycle / 0.6 * math.pi * 3) * (1 - cycle / 0.6) * 0.12 else 0
-		egg:PivotTo(base * CFrame.Angles(0, t * 0.25, 0) * CFrame.Angles(0, 0, wobble))
-		light.Brightness = 1.1 + math.sin(t * 2) * 0.3
+		local shake = charge * charge
+		wobble += math.sin(t * (18 + charge * 22)) * 0.16 * shake
+		local tilt = math.cos(t * (15 + charge * 20)) * 0.1 * shake
+		egg:PivotTo(base * CFrame.new(0, charge * 0.35, 0) * CFrame.Angles(0, t * 0.25, 0) * CFrame.Angles(tilt, 0, wobble))
+		light.Brightness = 1.1 + math.sin(t * 2) * 0.3 + charge * 2.5
+		light.Range = 12 + charge * 8
+		glint.Rate = 3 + charge * 40
 		circle.CFrame = CFrame.new(circle.Position) * CFrame.Angles(0, t * 0.15, 0)
 		label.Rotation = math.sin(t * 2.2) * 3
 	end))
 
 	idle = { Trove = trove, Egg = egg, Shell = shell, Prompt = prompt, Base = base, Circle = circle }
+end
+
+-- Ovo na bolsa: o pedestal brilha e pede "Colocar ovo". Ao colocar, o ovo sai da bolsa, voa em arco
+-- até o altar e aí vira o ovo de chocar (showIdle). Só cliente: o servidor só vê o pedido de chocar.
+local function showPlace()
+	if place or idle or playing then
+		return
+	end
+	local altar, top = altarTop()
+	if not altar or not top then
+		return
+	end
+	local trove = Trove.new()
+	place = trove
+	local anchor = Instance.new("Part")
+	anchor.Name = "EggPedestal"
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.Transparency = 1
+	anchor.Size = Vector3.new(2, 2, 2)
+	anchor.CFrame = CFrame.new(top + Vector3.new(0, 1, 0))
+	anchor.Parent = Juice.folder()
+	trove:add(anchor)
+	-- Coluna de luz convidando: anel no topo do altar + brilhos subindo.
+	local ring = flatDecal(Juice.PFX.ritual, top, 4.2, Color3.fromRGB(150, 225, 255), 0.25)
+	trove:add(ring)
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(170, 230, 255)
+	light.Range = 10
+	light.Brightness = 1.5
+	light.Parent = anchor
+	local motes = Instance.new("ParticleEmitter")
+	motes.Texture = Juice.PFX.sparkle
+	motes.Color = ColorSequence.new(Color3.fromRGB(190, 240, 255))
+	motes.LightEmission = 1
+	motes.Rate = 8
+	motes.Lifetime = NumberRange.new(1, 1.6)
+	motes.Speed = NumberRange.new(1.5, 3)
+	motes.EmissionDirection = Enum.NormalId.Top
+	motes.SpreadAngle = Vector2.new(15, 15)
+	motes.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(1, 0) })
+	motes.Parent = anchor
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = Locale.t("egg.place")
+	prompt.ObjectText = Locale.t("egg.pedestal")
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Style = Enum.ProximityPromptStyle.Custom
+	prompt:SetAttribute("Kind", "Egg")
+	prompt.Parent = anchor
+	local t0 = os.clock()
+	trove:add(RunService.RenderStepped:Connect(function()
+		local t = os.clock() - t0
+		ring.CFrame = CFrame.new(ring.Position) * CFrame.Angles(0, t * 0.6, 0)
+		light.Brightness = 1.3 + math.sin(t * 3) * 0.4
+	end))
+	trove:add(prompt.Triggered:Connect(function()
+		prompt.Enabled = false
+		local template = ReplicatedStorage:FindFirstChild("Assets") and ReplicatedStorage.Assets:FindFirstChild("StarterEgg")
+		local character = localPlayer.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		HudController.eggPlaced = true
+		HudController.refreshEggBag()
+		Audio.play("EggShimmer", { volume = 0.5, pitch = 1.3 })
+		if not template or not root then
+			clearPlace()
+			showIdle()
+			return
+		end
+		-- Voo: da mão do jogador até o topo do altar, em arco, girando; pousa com poeira e anel.
+		local flier = (template :: Model):Clone()
+		flier.Parent = Juice.folder()
+		local from = root.Position + Vector3.new(0, 1.5, 0)
+		local _, size = flier:GetBoundingBox()
+		local to = top + Vector3.new(0, size.Y / 2, 0)
+		local start = os.clock()
+		local duration = 0.75
+		local conn: RBXScriptConnection
+		conn = RunService.RenderStepped:Connect(function()
+			local a = math.clamp((os.clock() - start) / duration, 0, 1)
+			local e = 1 - (1 - a) ^ 2
+			local p = from:Lerp(to, e) + Vector3.new(0, math.sin(math.pi * a) * 5, 0)
+			flier:PivotTo(CFrame.new(p) * CFrame.Angles(0, a * math.pi * 3, math.sin(a * math.pi) * 0.4))
+			if a >= 1 then
+				conn:Disconnect()
+				flier:Destroy()
+				Juice.burst(top, Color3.fromRGB(190, 240, 255), 16, "star", 1)
+				Juice.shockwave(top, Color3.fromRGB(150, 225, 255), 6)
+				Audio.play("EggCrack", { volume = 0.5, pitch = 1.4 })
+				clearPlace()
+				showIdle()
+			end
+		end)
+		trove:add(conn)
+	end))
 end
 
 -- Esconde HUD e controles; devolve uma função que restaura tudo.
@@ -302,6 +470,7 @@ local function buildCinema(): Cinema
 		IgnoreGuiInset = true,
 		ResetOnSpawn = false,
 		DisplayOrder = 40,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Parent = localPlayer:WaitForChild("PlayerGui"),
 	})
 	gui:SetAttribute("NeedsCursor", true)
@@ -353,10 +522,12 @@ local function buildCinema(): Cinema
 		Text = Locale.t("egg.go"),
 		Color = Theme.Good,
 		Size = UDim2.fromOffset(170, 50),
-		Position = UDim2.new(0.5, 0, 0.94, 0),
-		AnchorPoint = Vector2.new(0.5, 1),
+		-- No meio da faixa preta de baixo, por cima dela (nunca atrás).
+		Position = UDim2.new(0.5, 0, 0.945, 0),
+		AnchorPoint = Vector2.new(0.5, 0.5),
 		Parent = gui,
 	})
+	go.ZIndex = 10
 	go.Visible = false
 	return {
 		Gui = gui,
@@ -484,6 +655,8 @@ local function revealAura(model: Model, color: Color3, rarity: string, trove: an
 		end
 	end)
 end
+
+local sync: (data: any) -> ()
 
 local function playHatch(payload: any)
 	if playing then
@@ -764,7 +937,7 @@ local function playHatch(payload: any)
 		-- A criatura: cresce com elástico, dá duas voltas e para de frente para a câmera.
 		local ok, model = pcall(CreatureVisual.model, payload.Species)
 		if ok and model then
-			CreatureVisual.applyVariants(model, payload.Species, "Normal", "Normal", false)
+			CreatureVisual.applyVariants(model, payload.Species, nil, "Normal", false)
 			for _, d in model:GetDescendants() do
 				if d:IsA("BasePart") then
 					d.Anchored = true
@@ -855,6 +1028,8 @@ local function playHatch(payload: any)
 		trove:clean()
 		clearIdle()
 		restore()
+		-- Se o perfil voltou a "Egg" durante a cena (reset no Studio), o ovo reaparece.
+		sync(StateController.data)
 	end
 	cinema.Go.Activated:Connect(finish)
 	-- Segurança: se ninguém apertar, segue sozinho.
@@ -881,12 +1056,17 @@ local function otherHatch(payload: any)
 	end)
 end
 
-local function sync(data: any)
+sync = function(data: any)
 	if not data or playing then
 		return
 	end
 	if data.Starter == "Egg" then
-		showIdle()
+		-- Ovo na bolsa: primeiro o pedestal pede o ovo; depois de colocado, chocar segurando.
+		if HudController.eggPlaced then
+			showIdle()
+		else
+			showPlace()
+		end
 	else
 		clearIdle()
 	end

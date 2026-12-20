@@ -19,12 +19,18 @@ local function snapshot(data: any)
 	return {
 		Gold = data.Gold,
 		Food = data.Food,
+		Materials = data.Materials,
+		Fusions = data.Fusions,
 		Creatures = data.Creatures,
 		Equipped = data.Equipped,
+		TeamPresets = data.TeamPresets,
 		Bestiary = data.Bestiary,
 		Stats = data.Stats,
 		Settings = data.Settings,
-		Starter = data.Starter, -- "Egg" (ovo inicial no altar) ou "Hatched"
+		Tamer = data.Tamer, -- { Level, Xp } do Domador
+		Grimoire = data.Grimoire,
+		Talents = data.Talents, -- nó -> posto
+		Starter = data.Starter, -- "Gift" (falar com o Ancião), "Egg" (ovo na bolsa) ou "Hatched"
 		Slots = Formulas.slots(data),
 	}
 end

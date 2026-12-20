@@ -1,24 +1,33 @@
 --!strict
 -- Layout em pixels da área segura. O encaixe e o pop usam escalas independentes.
-local Input = game:GetService("UserInputService")
+local Layout = require(script.Parent.HudLayout)
 local Locale = require(game.ReplicatedStorage.Shared.Locale)
 local Build = require(script.Parent.Build)
 local Theme = require(script.Parent.Theme)
 local Glyph = require(script.Parent.SkillGlyph)
+local Art = require(script.Parent.Art)
 local Deck = {}
 local rgb = Color3.fromRGB
 local ink = rgb(14, 22, 38)
 local sea = rgb(107, 237, 203)
-local arcane = rgb(209, 179, 255)
+local arcane = rgb(205, 233, 255)
+local breeze = rgb(140, 220, 255)
 
 local function panel(parent: Instance, name: string, width: number, color: Color3)
 	local frame = Build.new("Frame", {
-		Name = name, Size = UDim2.fromOffset(width, 96), AnchorPoint = Vector2.new(.5, 1),
-		BackgroundColor3 = ink, BackgroundTransparency = .06, Parent = parent,
-	}, { Build.corner(), Build.stroke(color, 1.4, .28) })
+		Name = name, Size = UDim2.fromOffset(width, 100), AnchorPoint = Vector2.new(.5, 1),
+		BackgroundTransparency = 1, Parent = parent,
+	})
+	-- Moldura do painel (arte do lote 1) e o título numa plaquinha presa na borda de cima.
+	Art.frame("Panel", { Name = "Skin", ZIndex = 0, Parent = frame }, 0.17)
+	local tab = Build.new("Frame", {
+		Name = "Tab", AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, 0),
+		Size = UDim2.new(.6, 0, 0, 26), BackgroundTransparency = 1, ZIndex = 3, Parent = frame,
+	})
+	Art.frame("Pill", { Name = "Skin", ZIndex = 3, Parent = tab }, 0.2)
 	local title = Build.text({
-		Name = "Title", Position = UDim2.fromOffset(10, 4), Size = UDim2.new(1, -20, 0, 20),
-		Text = "", TextColor3 = color, TextStrokeTransparency = 1, MaxTextSize = 15, Parent = frame,
+		Name = "Title", Position = UDim2.fromOffset(12, 3), Size = UDim2.new(1, -24, 1, -6),
+		Text = "", TextColor3 = color:Lerp(Color3.new(1, 1, 1), .25), TextStrokeTransparency = .5, MaxTextSize = 15, ZIndex = 4, Parent = tab,
 	})
 	Build.new("UIScale", { Name = "Fit", Parent = frame })
 	return frame, title
@@ -29,18 +38,20 @@ export type Action = {
 	Ring: UIStroke, Ready: boolean, Key: TextLabel, Accent: Color3, LastFraction: number,
 }
 
-local function action(parent: Frame, id: string, x: number, width: number, color: Color3, callback: () -> ()): Action
-	local bg = ink:Lerp(color, .17)
+local function action(parent: Frame, id: string, x: number, width: number, color: Color3, callback: (() -> ())?, hold: ((InputObject) -> ())?): Action
 	local holder = Build.new("Frame", {
 		Name = id, Position = UDim2.fromOffset(x, 29), Size = UDim2.fromOffset(width, 58),
-		BackgroundColor3 = bg, Parent = parent,
-	}, { Build.corner(UDim.new(0, 10)) })
-	local ring = Build.stroke(color, 1.4, .36)
-	ring.Parent = holder
+		BackgroundTransparency = 1, Parent = parent,
+	})
+	-- Moldura de carta tingida com a cor do poder.
+	Art.frame("Card", { Name = "Skin", ZIndex = 0, ImageColor3 = color:Lerp(Color3.new(1, 1, 1), .45), Parent = holder }, 0.12)
 	local medallion = Build.new("Frame", {
 		Name = "Gem", Position = UDim2.fromOffset(9, 9), Size = UDim2.fromOffset(40, 40),
 		BackgroundColor3 = Color3.new(1, 1, 1), Parent = holder,
-	}, { Build.corner(UDim.new(1, 0)), Build.gradient(color:Lerp(ink,.35), color:Lerp(ink,.78), 125), Build.stroke(color, 1.4) })
+	}, { Build.corner(UDim.new(1, 0)), Build.gradient(color:Lerp(ink,.35), color:Lerp(ink,.78), 125) })
+	-- Aro do medalhão: acende quando o poder está pronto (BattleController).
+	local ring = Build.stroke(color, 1.4, .36)
+	ring.Parent = medallion
 	local icon = Build.new("Frame", {
 		Name="Icon", BackgroundTransparency=1, Size=UDim2.fromScale(1,1), Parent=medallion,
 	})
@@ -64,90 +75,90 @@ local function action(parent: Frame, id: string, x: number, width: number, color
 	local hit = Build.new("TextButton", {
 		Name = "Hit", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 10, Parent = holder,
 	})
-	hit.Activated:Connect(callback)
+	if hold then
+		hit.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+				hold(input)
+			end
+		end)
+	elseif callback then
+		hit.Activated:Connect(callback)
+	end
 	return { Root=holder, Icon=icon, Name=label, Shade=shade, Timer=timer, Ring=ring, Ready=true, Key=key,
 		Accent=color, LastFraction=-1 }
 end
 
-function Deck.create(root: Frame, first: () -> (), second: () -> (), fire: () -> ())
-	local pet, title = panel(root, "CreaturePowers", 322, sea)
-	local player, playerTitle = panel(root, "PlayerMagic", 174, arcane)
+-- Poderes da criatura: Q comum, R utilidade, F assinatura (docs/PODERES.md).
+function Deck.create(root: Frame, skill: (number, InputObject?) -> (), fire: (number,InputObject) -> (), evade: () -> ())
+	local pet, title = panel(root, "CreaturePowers", 454, sea)
+	local player, playerTitle = panel(root, "PlayerMagic", 438, arcane)
+	-- Poderes saem ao apertar (o raio canaliza enquanto o dedo/clique segura).
 	local buttons: {[string]: Action} = {
-		Skill1 = action(pet, "Skill1", 9, 148, sea, first),
-		Skill2 = action(pet, "Skill2", 165, 148, rgb(255, 202, 103), second),
-		Spell = action(player, "Spell", 9, 156, arcane, fire),
+		Skill1 = action(pet, "Skill1", 9, 140, sea, nil, function(input) skill(1, input) end),
+		Skill2 = action(pet, "Skill2", 157, 140, rgb(150, 190, 255), nil, function(input) skill(2, input) end),
+		Skill3 = action(pet, "Skill3", 305, 140, rgb(255, 202, 103), nil, function(input) skill(3, input) end),
+		Slot1 = action(player, "Slot1", 9, 156, arcane, nil, function(input) fire(1,input) end),
+		Slot2 = action(player, "Slot2", 165, 156, arcane, nil, function(input) fire(2,input) end),
+		Spell = action(player, "Finish", 9, 156, arcane, nil, function(input) fire(0,input) end),
+		Dodge = action(player, "Dodge", 165, 156, breeze, evade),
 	}
-	Glyph.set(buttons.Spell.Icon, "Spell")
+	buttons.Spell.Root.Visible=false
+	Glyph.set(buttons.Spell.Icon, "Burst")
+	Glyph.set(buttons.Dodge.Icon, "Dodge")
 	return { Pet=pet, Player=player, Title=title, PlayerTitle=playerTitle, Buttons=buttons }
 end
 
 export type View = typeof(Deck.create(nil :: any, nil :: any, nil :: any, nil :: any))
 
+local COLUMN = { Skill1 = 0, Skill2 = 1, Skill3 = 2, Spell = 0, Slot1 = 0, Slot2 = 1, Dodge = 2 }
+
 function Deck.fit(view: View, size: Vector2, input: Enum.PreferredInput)
 	local touch = input == Enum.PreferredInput.Touch
 	local gamepad = input == Enum.PreferredInput.Gamepad
-	local w, h = size.X, size.Y
-	local scale = math.clamp(math.min(w / 1040, h / 610), .82, 1.08)
-	local pet, player = view.Pet, view.Player
-	local compact = touch or w < 670
-	local bottom = if h < 490 then 9 else 20
-	if compact then
-		-- Toque: mantém o canto do pulo livre e os alvos com pelo menos 48 px.
-		scale = if w < 420 then .87 elseif h < 490 then .92 else 1
-		pet.Size = UDim2.fromOffset(188, 106)
-		player.Size = UDim2.fromOffset(102, 106)
-		local narrow = w < 540
-		pet.Position = if narrow then UDim2.new(.5, -56*scale, 1, -bottom)
-			else UDim2.new(.5, 0, 1, -bottom)
-		player.Position = if narrow then UDim2.new(.5, 98*scale, 1, -bottom)
-			elseif touch then UDim2.new(1, -62, 1, -121)
-			else UDim2.new(1, -66, 1, -bottom)
-		if narrow and touch then
-			pet.Position = UDim2.new(.5, -56*scale, 1, -146)
-			player.Position = UDim2.new(.5, 98*scale, 1, -146)
-		end
-	else
-		pet.Size = UDim2.fromOffset(322, 96)
-		player.Size = UDim2.fromOffset(174, 96)
-		pet.Position = UDim2.new(.5, 0, 1, -bottom)
-		player.Position = UDim2.new(1, -20-87*scale, 1, -bottom)
-	end
+	local dock = Layout.actions(size,touch)
+	local compact,scale = dock.Compact,dock.Scale
+	local pet,player = view.Pet, view.Player
+	pet.Size = if compact then UDim2.fromOffset(278,98) else UDim2.fromOffset(404,84)
+	player.Size = if compact then UDim2.fromOffset(278,98) else UDim2.fromOffset(382,84)
+	player.Position = UDim2.new(0,dock.PlayerX,1,-dock.Bottom)
+	pet.Position = UDim2.new(0,dock.PetX,1,-dock.Bottom-(if dock.Stacked then 118*scale else 0))
 	local petScale = pet:FindFirstChild("Fit") :: UIScale
 	petScale.Scale = scale
 	local playerScale = player:FindFirstChild("Fit") :: UIScale
 	playerScale.Scale = scale
-	local bindings = if gamepad then {Skill1="X", Skill2="Y", Spell="R2"}
-		else {Skill1="Q", Skill2="F", Spell=Locale.t("hud.click")}
+	local bindings = if gamepad then {Skill1="X", Skill2="RB", Skill3="Y", Spell="Y", Slot1="R2", Slot2="L2", Dodge="B"}
+		else {Skill1="Q", Skill2="R", Skill3="F", Spell="F", Slot1="M1", Slot2="M2", Dodge="Ctrl"}
 	for id, b in view.Buttons do
-		local spell = id=="Spell"
-		local left = id~="Skill2"
+		local spell = id=="Spell" or id=="Slot1" or id=="Slot2" -- botões do Domador (largos, tecla com texto)
+		local col = COLUMN[id] or 0
 		local gem = b.Icon.Parent :: Frame
 		b.Key.Visible = not touch
 		b.Key.Text = bindings[id]
-		b.Key.Size = UDim2.fromOffset(if spell and not gamepad then 87 else 26, 20)
+		b.Key.Size = UDim2.fromOffset(if spell and not compact then 74 elseif #bindings[id] > 1 then 30 else 22, 18)
+		gem.Size = UDim2.fromOffset(36,36)
 		if compact then
 			b.Root.Size = UDim2.fromOffset(if spell then 86 else 82, 70)
-			b.Root.Position = UDim2.fromOffset(if left then 8 else 98, 28)
-			gem.Position = UDim2.fromOffset(if spell then 23 else 21, 4)
-			b.Name.Position = UDim2.fromOffset(3, 47)
+			b.Root.Position = UDim2.fromOffset(8 + col*90, 19)
+			gem.Position = UDim2.fromOffset(if spell then 25 else 23, 7)
+			b.Name.Position = UDim2.fromOffset(3, 46)
 			b.Name.Size = UDim2.new(1, -6, 0, 19)
 			b.Name.TextXAlignment = Enum.TextXAlignment.Center
-			b.Key.Position = UDim2.fromOffset(-3, -3)
-			if not touch and spell and not gamepad then
-				b.Key.Text = "M1"
-				b.Key.Size = UDim2.fromOffset(27, 20)
-			end
+			b.Key.Position = UDim2.fromOffset(-2, 0)
 		else
-			b.Root.Size = UDim2.fromOffset(if spell then 156 else 148, 58)
-			b.Root.Position = UDim2.fromOffset(if left then 9 else 165, 29)
-			gem.Position = UDim2.fromOffset(9, 9)
-			b.Name.Position = UDim2.fromOffset(56, 6)
-			b.Name.Size = UDim2.new(1, -62, 0, 22)
+			b.Root.Size = UDim2.fromOffset(if id=="Dodge" then 98 elseif spell then 130 else 126, 54)
+			b.Root.Position = UDim2.fromOffset(8 + col*(if spell or id=="Dodge" then 134 else 131), 20)
+			gem.Position = UDim2.fromOffset(7, 9)
+			b.Name.Position = UDim2.fromOffset(48, 5)
+			b.Name.Size = UDim2.new(1, -54, 0, 21)
 			b.Name.TextXAlignment = Enum.TextXAlignment.Left
-			b.Key.Position = UDim2.fromOffset(56, 31)
+			b.Key.Position = UDim2.fromOffset(48, 29)
 		end
 	end
+	local finish = view.Buttons.Spell
+	if not compact then finish.Key.Text=bindings.Spell end
+	finish.Root.Position=UDim2.new(.5,-finish.Root.Size.X.Offset/2,0,-finish.Root.Size.Y.Offset-18)
 	view.PlayerTitle.Text = Locale.t("hud.magic")
-	view.Buttons.Spell.Name.Text = Locale.t("battle.spell")
+	view.Buttons.Spell.Name.Text = Locale.t("magic.finish")
+	view.Buttons.Dodge.Name.Text = Locale.t("battle.dodgeName")
 end
 return Deck

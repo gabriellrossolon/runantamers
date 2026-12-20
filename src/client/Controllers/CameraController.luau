@@ -2,7 +2,7 @@
 -- Câmera segue o mouse (PC): com o mouse travado no centro, mover o mouse gira a câmera sem clicar e arrastar.
 -- O cursor volta sozinho quando alguma tela precisa dele (ScreenGui com atributo NeedsCursor ligado: painéis,
 -- captura, boas-vindas), com o chat/caixa de texto em foco ou o menu do Roblox aberto.
--- Ctrl esquerdo (ou o botão dos Ajustes) liga/desliga. Toque e controle não mudam.
+-- Alt esquerdo (ou o botão dos Ajustes) liga/desliga. Toque e controle não mudam.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -19,9 +19,13 @@ local Juice = require(script.Parent.Parent.Lib.Juice)
 local Audio = require(script.Parent.Parent.Lib.Audio)
 
 local CameraController = {}
+CameraController.channeling = false
+-- Mira no ombro por um tempo (magias de disparo: Cometa, Raio). os.clock() até quando vale.
+CameraController.aimUntil = 0
 
 CameraController.enabled = true -- preferência (SettingsController.MouseLook)
-local freeCursor = false -- Ctrl alterna durante o jogo
+-- Direção que o corpo encara enquanto mirando em luta (a esquiva vira o corpo para onde rola).
+CameraController.faceOverride = nil :: Vector3?
 local locked = false
 local playerGui: PlayerGui
 local dot: Frame
@@ -68,10 +72,8 @@ local function setLocked(on: boolean)
 		return
 	end
 	locked = on
-	dot.Visible = on
 	UserInputService.MouseIconEnabled = not on
 	if on then
-		Build.pop(dot, 0.4)
 		showHint()
 	else
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
@@ -80,7 +82,6 @@ end
 
 function CameraController.setEnabled(on: boolean)
 	CameraController.enabled = on
-	freeCursor = false
 end
 
 function CameraController.Init()
@@ -109,19 +110,8 @@ function CameraController.Init()
 		Visible = false,
 		Parent = gui,
 	})
-
-	-- Input Action System: Ctrl esquerdo alterna o cursor livre.
-	local inputs = ReplicatedStorage:FindFirstChild("Inputs") or Build.new("Folder", { Name = "Inputs", Parent = ReplicatedStorage })
-	local context = Build.new("InputContext", { Name = "CameraContext", Priority = 100, Parent = inputs })
-	local action = Build.new("InputAction", { Name = "FreeCursor", Parent = context })
-	Build.new("InputBinding", { Name = "Keyboard", KeyCode = Enum.KeyCode.LeftControl, Parent = action })
-	action.Pressed:Connect(function()
-		if not CameraController.enabled or not isMouse() then
-			return
-		end
-		freeCursor = not freeCursor
-		Audio.play("UiClick")
-	end)
+	-- Sem "soltar o cursor" pelo Alt (dono, 19/12/2026): o Alt+Tab soltava o mouse sem querer. Todo menu
+	-- tem atalho (G, K, Tab; Estábulo e Mercado pelos NPCs) e libera o cursor sozinho (atributo NeedsCursor).
 end
 
 function CameraController.Start()
@@ -152,7 +142,8 @@ function CameraController.Start()
 			return
 		end
 		local zoom = (camera.Focus.Position - camera.CFrame.Position).Magnitude
-		local fighting = player:GetAttribute("BattleTarget") ~= nil
+		local fighting = player:GetAttribute("BattleTarget") ~= nil or CameraController.channeling
+			or os.clock() < CameraController.aimUntil
 		local aiming = fighting and (locked or not isMouse()) and not humanoid.Sit and humanoid.Health > 0 and not cursorNeeded()
 		if turning and (turning ~= humanoid or not aiming) then releaseAim() end
 		if not fighting and offset == 0 then return end
@@ -175,9 +166,8 @@ function CameraController.Start()
 				align.Parent = root
 				orientation = align
 			end
-			local focus = locked and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
-			Juice.fovOffset("Aim", if focus then -16 else nil)
-			local forward = camera.CFrame.LookVector * Vector3.new(1, 0, 1)
+			-- M2 pertence ao segundo espaço do Grimório.
+			local forward = CameraController.faceOverride or camera.CFrame.LookVector * Vector3.new(1, 0, 1)
 			if orientation and forward.Magnitude > 0.05 then
 				orientation.CFrame = CFrame.lookAlong(Vector3.zero, forward)
 			end
@@ -190,8 +180,11 @@ function CameraController.Start()
 	end)
 	-- Depois da câmera padrão: o PlayerModule recoloca MouseBehavior a cada quadro.
 	RunService:BindToRenderStep("SparkMouseLook", Enum.RenderPriority.Camera.Value + 1, function()
-		local want = CameraController.enabled and isMouse() and not freeCursor and not cursorNeeded()
+		local want = CameraController.enabled and isMouse() and not cursorNeeded()
 		setLocked(want)
+		-- Sem ponto fixo no meio da tela (dono, 19/12/2026): a mira só aparece quando importa
+		-- (o retículo das magias, em luta e ao mirar/canalizar).
+		dot.Visible = false
 		if want then
 			UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 		end

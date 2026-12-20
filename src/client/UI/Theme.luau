@@ -16,6 +16,7 @@ return {
 	TextDim = rgb(185, 185, 215),
 
 	Gold = rgb(255, 205, 70),
+	Essence = rgb(120, 245, 220), -- moeda (Essência)
 	Energy = rgb(120, 220, 255),
 	Good = rgb(90, 210, 110),
 	Bad = rgb(240, 80, 90),

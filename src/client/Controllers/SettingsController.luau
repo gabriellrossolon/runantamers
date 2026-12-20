@@ -1,13 +1,19 @@
 --!strict
 -- Preferências: idioma, tremor de tela, flashes, SFX. Aplica localmente na hora e persiste no servidor.
+-- Abre pela engrenagem ou pelo Tab (o ESC é reservado ao menu do Roblox; a lista de jogadores
+-- padrão sai do Tab, que vira o atalho do nosso menu).
 
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local StarterGui = game:GetService("StarterGui")
 
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Commands = require(script.Parent.Parent.Lib.Commands)
 local Locale = require(Shared.Locale)
 local Theme = require(script.Parent.Parent.UI.Theme)
 local Build = require(script.Parent.Parent.UI.Build)
+local Art = require(script.Parent.Parent.UI.Art)
 local PanelLib = require(script.Parent.Parent.UI.Panel)
 local Audio = require(script.Parent.Parent.Lib.Audio)
 local Juice = require(script.Parent.Parent.Lib.Juice)
@@ -19,6 +25,7 @@ local SettingsController = {}
 local settings = { Language = "", Shake = true, Flash = true, Sfx = true, Music = true, MouseLook = true }
 local panel: PanelLib.Panel
 local refreshers: { () -> () } = {}
+local confirmUntil = 0
 
 local function apply()
 	Locale.set(if settings.Language ~= "" then settings.Language else Locale.detect())
@@ -48,20 +55,20 @@ local function row(order: number, labelKey: string, valueText: () -> string, onC
 		Name = (string.gsub(labelKey, "%.", "_")),
 		LayoutOrder = order,
 		Size = UDim2.new(1, 0, 0, 56),
-		BackgroundColor3 = Theme.BgDark,
-		BackgroundTransparency = 0.3,
+		BackgroundTransparency = 1,
 		Parent = panel.Body,
-	}, { Build.corner(Theme.CornerSmall) })
+	})
+	Art.frame("Card", { Name = "Skin", ZIndex = 0, Parent = frame }, 0.14)
 	local label = Build.text({
-		Size = UDim2.new(0.55, -10, 1, -12),
-		Position = UDim2.fromOffset(14, 6),
+		Size = UDim2.new(0.55, -14, 1, -20),
+		Position = UDim2.fromOffset(18, 10),
 		TextXAlignment = Enum.TextXAlignment.Left,
 		MaxTextSize = 26,
 		Parent = frame,
 	})
 	local button = Build.button({
-		Size = UDim2.new(0.4, 0, 1, -12),
-		Position = UDim2.new(1, -8, 0.5, 0),
+		Size = UDim2.new(0.4, 0, 1, -20),
+		Position = UDim2.new(1, -14, 0.5, 0),
 		AnchorPoint = Vector2.new(1, 0.5),
 		Color = Theme.Info,
 		Parent = frame,
@@ -70,7 +77,14 @@ local function row(order: number, labelKey: string, valueText: () -> string, onC
 	end)
 	local function refresh()
 		label.Text = Locale.t(labelKey)
-		button.Text = valueText()
+		local value = valueText()
+		button.Text = value
+		-- Liga/desliga com cor: verde ligado, cinza desligado; o resto (idioma, reset) mantém a cor dele.
+		if value == Locale.t("set.on") then
+			Build.setButtonColor(button, Theme.Good)
+		elseif value == Locale.t("set.off") then
+			Build.setButtonColor(button, Theme.Locked)
+		end
 	end
 	table.insert(refreshers, refresh)
 	refresh()
@@ -122,15 +136,42 @@ function SettingsController.Init()
 
 	-- Só no Studio: zera o save para testar o tutorial (o servidor também recusa fora do Studio).
 	if RunService:IsStudio() then
-		local resetButton = row(7, "set.devReset", function()
-			return Locale.t("set.devResetGo")
+		local resetButton: TextButton
+		resetButton = row(7, "set.devReset", function()
+			return Locale.t(if confirmUntil > os.clock() then "set.devResetSure" else "set.devResetGo")
 		end, function()
+			-- Dois cliques: o primeiro pede confirmação por 3 s, o segundo zera.
+			if confirmUntil <= os.clock() then
+				confirmUntil = os.clock() + 3
+				Audio.play("Error", { pitch = 1.1 })
+				Build.shake(resetButton, 6)
+				apply()
+				task.delay(3.05, apply)
+				return
+			end
+			confirmUntil = 0
 			Commands.devReset()
 			panel:close()
+			Juice.flash(Theme.Bad, 0.3)
 		end)
 		Build.setButtonColor(resetButton, Theme.Bad)
 		resetButton:SetAttribute("BaseColor", Theme.Bad)
 	end
+
+	-- Tab abre/fecha o menu (Input Action System). Durante a cena do ovo, não abre.
+	pcall(function()
+		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
+	end)
+	local inputs = ReplicatedStorage:FindFirstChild("Inputs") or Build.new("Folder", { Name = "Inputs", Parent = ReplicatedStorage })
+	local context = Build.new("InputContext", { Name = "MenuContext", Priority = 100, Parent = inputs })
+	local action = Build.new("InputAction", { Name = "ToggleMenu", Parent = context })
+	Build.new("InputBinding", { Name = "Keyboard", KeyCode = Enum.KeyCode.Tab, Parent = action })
+	action.Pressed:Connect(function()
+		if Players.LocalPlayer:GetAttribute("Cinema") then
+			return
+		end
+		panel:toggle()
+	end)
 end
 
 function SettingsController.Start()

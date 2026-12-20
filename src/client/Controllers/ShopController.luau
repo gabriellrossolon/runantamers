@@ -15,6 +15,7 @@ local Locale = require(Shared.Locale)
 local Format = require(Shared.Util.Format)
 local Theme = require(script.Parent.Parent.UI.Theme)
 local Build = require(script.Parent.Parent.UI.Build)
+local Art = require(script.Parent.Parent.UI.Art)
 local PanelLib = require(script.Parent.Parent.UI.Panel)
 local Audio = require(script.Parent.Parent.Lib.Audio)
 local Juice = require(script.Parent.Parent.Lib.Juice)
@@ -89,44 +90,43 @@ local function makeCard(item: any, order: number): Card
 	local frame = Build.new("Frame", {
 		Name = item.Id,
 		LayoutOrder = order,
-		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 1,
 		Parent = panel.Body:FindFirstChild("Grid"),
-	}, {
-		Build.corner(Theme.Corner),
-		Build.gradient(Theme.BgLight, Theme.BgDark),
-		Build.stroke(quality.Color, 2),
 	})
+	-- Moldura de carta (arte do lote 1) na cor da qualidade.
+	Art.frame("Card", { Name = "Skin", ZIndex = 0, ImageColor3 = quality.Color:Lerp(Color3.new(1, 1, 1), 0.4), Parent = frame }, 0.2)
 	-- Brilho de fundo na cor do tipo.
 	Build.new("Frame", {
 		Name = "Glow",
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0, 48),
-		Size = UDim2.fromOffset(84, 84),
+		Position = UDim2.new(0.5, 0, 0, 46),
+		Size = UDim2.fromOffset(70, 70),
 		BackgroundColor3 = item.Color,
 		BackgroundTransparency = 0.75,
 		Parent = frame,
 	}, { Build.corner(UDim.new(1, 0)) })
-	local icon = Build.text({ Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 48), Size = UDim2.fromOffset(76, 76), Text = item.Icon, MaxTextSize = 60, Parent = frame })
-	local name = Build.text({ Name = "FoodName", Position = UDim2.fromOffset(8, 92), Size = UDim2.new(1, -16, 0, 26), MaxTextSize = 22, Parent = frame })
-	local starsLabel = Build.text({ Name = "Stars", Position = UDim2.fromOffset(8, 118), Size = UDim2.new(1, -16, 0, 18), Text = stars(item.Quality), TextColor3 = quality.Color, RichText = true, MaxTextSize = 17, Parent = frame })
+	local icon = Art.icon(item.Art, { Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 46), Size = UDim2.fromOffset(66, 66), ZIndex = 2, Parent = frame })
+	local name = Build.text({ Name = "FoodName", Position = UDim2.fromOffset(14, 82), Size = UDim2.new(1, -28, 0, 22), MaxTextSize = 21, Parent = frame })
+	local starsLabel = Build.text({ Name = "Stars", Position = UDim2.fromOffset(14, 104), Size = UDim2.new(1, -28, 0, 16), Text = stars(item.Quality), TextColor3 = quality.Color, RichText = true, MaxTextSize = 17, Parent = frame })
 	-- Quanto você tem: selo no canto.
 	local haveChip = Build.new("Frame", {
 		Name = "HaveChip",
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -8, 0, 8),
-		Size = UDim2.fromOffset(52, 24),
-		BackgroundColor3 = Theme.BgDark,
+		Position = UDim2.new(1, -12, 0, 12),
+		Size = UDim2.fromOffset(54, 26),
+		BackgroundTransparency = 1,
 		Parent = frame,
-	}, { Build.corner(UDim.new(1, 0)), Build.stroke(item.Color, 2) })
+	})
+	Art.frame("Pill", { Name = "Skin", ZIndex = 0, ImageColor3 = item.Color:Lerp(Color3.new(1, 1, 1), 0.45), Parent = haveChip }, 0.18)
 	local have = Build.text({ Name = "Have", Size = UDim2.fromScale(1, 1), MaxTextSize = 16, Parent = haveChip })
 	local loves = starsLabel
 	local buy = Build.button({
 		Name = "Buy",
 		Color = Theme.Good,
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -10),
-		Size = UDim2.new(1, -24, 0, 44),
-		TextSize = 24,
+		Position = UDim2.new(0.5, 0, 1, -14),
+		Size = UDim2.new(1, -32, 0, 38),
+		TextSize = 22,
 	}, function()
 		Commands.buyFood(item.Id, 1)
 	end)
@@ -266,7 +266,7 @@ function ShopController.Init()
 			if card.Affordable and scale.Scale > 0.95 and scale.Scale < 1.1 then
 				scale.Scale = s
 			end
-			local icon = card.Frame:FindFirstChild("Icon") :: TextLabel?
+			local icon = card.Frame:FindFirstChild("Icon") :: GuiObject?
 			if icon then
 				icon.Rotation = math.sin(t * 2 + ((icon:GetAttribute("Phase") :: number?) or 0)) * 6
 			end

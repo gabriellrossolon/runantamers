@@ -7,7 +7,7 @@
 local Signal = require(game:GetService("ReplicatedStorage").Shared.Util.Signal)
 
 return {
-	-- (player, creatureId, species, mutation, size, isNewSpecies)
+	-- (player, creatureId, species, variant?, size, isNewSpecies)
 	CreatureCaptured = Signal.new() :: Signal.Signal<Player, string, string, string, string, boolean>,
 	-- (player, species, rarity, goldReward)
 	CreatureDefeated = Signal.new() :: Signal.Signal<Player, string, string, number>,

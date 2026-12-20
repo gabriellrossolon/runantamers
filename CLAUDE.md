@@ -1,6 +1,6 @@
-# Catch & Evolve! — regras do projeto
+# Runan Tamers — regras do projeto
 
-> Nome anterior: SparkTamers / Domadores de Faíscas (ainda aparece no código e no place; a troca está pendente).
+> Nome decidido pelo dono em 19/12/2026: **Runan Tamers** (criaturas = Runans). Nomes anteriores: Catch & Evolve!, SparkTamers / Domadores de Faíscas (ainda aparecem no nome do place e no `default.project.json`).
 
 - Documentação em `docs/` (veja `docs/README.md`). Leia `docs/MVP.md`, `docs/GDD.md`, `docs/TODO.md` e `docs/ARCHITECTURE.md` antes de mudar o jogo.
 - **`docs/MVP.md` = escopo do MVP, congelado** (dono, 17/12/2026). Se algo no GDD/TODO conflitar, o MVP.md manda; o que está fora dele não entra no MVP. O que vem depois fica em `docs/POS_MVP.md`.

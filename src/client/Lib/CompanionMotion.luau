@@ -5,19 +5,31 @@ local function flat(v: Vector3): Vector3
 	return Vector3.new(v.X, 0, v.Z)
 end
 
-function Motion.new(pos: Vector3, width: number)
+function Motion.new(pos: Vector3, width: number, spd: number?)
 	local rng = Random.new()
 	return {
-		Rng = rng, Width = width, Pace = rng:NextNumber(0.9, 1.12),
+		Rng = rng, Width = width, Pace = rng:NextNumber(0.9, 1.12) * (spd or 1), -- SPD da criatura
 		Goal = pos, Anchor = pos, Wander = Vector3.zero, NextWander = 0, Velocity = Vector3.zero, Heading = Vector3.zero,
 		NextDust = 0, NextLook = 0, NextGoal = 0, NextProbe = 0, Glance = 0,
-		Avoid = Vector3.zero, Turn = 0, Engaged = false,
+		Avoid = Vector3.zero, Turn = 0, Engaged = false, Crossing = 0,
 	}
 end
 export type State = typeof(Motion.new(Vector3.zero, 1))
 
-function Motion.roam(s: State, base: Vector3, look: Vector3, velocity: Vector3, side: number, spacing: number, t: number): Vector3
+function Motion.roam(s: State, base: Vector3, look: Vector3, velocity: Vector3, side: number, spacing: number, t: number, index: number): Vector3
 	local v = flat(velocity)
+	-- Ponte da Floresta. Manter a fila até o último companheiro alcançar a margem.
+	if math.abs(base.X) <= 10 and base.Z > 14 and base.Z < 90 then
+		if math.abs(v.Z) > 3 then
+			s.Crossing = math.sign(v.Z)
+		elseif s.Crossing == 0 then
+			s.Crossing = if look.Z >= 0 then 1 else -1
+		end
+		s.NextGoal = 0
+		s.Heading = Vector3.zAxis * s.Crossing
+		return Vector3.new(side * 1.8, base.Y, base.Z - s.Crossing * (5 + (index - 1) * 6))
+	end
+	s.Crossing = 0
 	local running = v.Magnitude > 3
 	local drift = flat(base - s.Anchor).Magnitude
 	if s.Heading.Magnitude < 0.1 or s.Engaged or drift > 18 or t >= s.NextGoal or (running and drift > 5) then

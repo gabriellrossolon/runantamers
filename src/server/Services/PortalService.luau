@@ -5,14 +5,17 @@
 -- Destino em outro place (Config.Worlds[id].PlaceId): TeleportService com TeleportData {From, World};
 -- o perfil é salvo e solto ao sair e o destino espera a trava (DataService).
 -- Atributo do jogador "World" = mundo deste servidor. Efeito de viagem é do cliente.
+-- O personagem é do cliente (física e posição): o servidor nunca o ancora nem o puxa, porque a posição
+-- que o servidor tem chega atrasada e o boneco voltava para trás. O cliente congela e anda até o véu;
+-- o servidor só move o personagem com a tela coberta (PivotTo no destino ou de volta na falha).
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 local TeleportService = game:GetService("TeleportService")
 
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Config = require(Shared.Config)
+local Scene = require(Shared.Util.PortalScene)
 local Formulas = require(Shared.Util.Formulas)
 local DataService = require(script.Parent.DataService)
 local SyncService = require(script.Parent.SyncService)
@@ -38,8 +41,9 @@ local function notice(player: Player, key: string, args: any?)
 end
 
 type Trip = {
-	Pull: Tween, Token: number, Root: BasePart, Character: Model, World: string,
+	Token: number, Root: BasePart, Character: Model, World: string,
 	Arrival: BasePart?, PlaceId: number?, Covered: boolean, Loaded: boolean, Sent: boolean,
+	Origin: CFrame, Previous: string, Focus: boolean,
 }
 local pending: {[Player]: Trip} = {}
 local serial = 0
@@ -47,11 +51,13 @@ local serial = 0
 local function release(player: Player, trip: Trip, failed: boolean)
 	if pending[player] ~= trip then return end
 	pending[player] = nil
-	trip.Pull:Cancel()
-	if trip.Root.Parent then
-		trip.Root.AssemblyLinearVelocity = Vector3.zero
-		trip.Root.AssemblyAngularVelocity = Vector3.zero
-		trip.Root.Anchored = false
+	if trip.Focus and trip.Arrival then
+		pcall(function() player:RemoveReplicationFocus(trip.Arrival :: BasePart) end)
+	end
+	player:SetAttribute("PortalTravel", nil)
+	if failed and player.Character == trip.Character and trip.Root.Parent then
+		trip.Character:PivotTo(trip.Origin)
+		player:SetAttribute("World", trip.Previous)
 	end
 	if failed and player.Parent then
 		SyncService.fx(player, "PortalCancel", { Token = trip.Token })
@@ -68,14 +74,21 @@ local function commit(player: Player, trip: Trip)
 		return
 	end
 	trip.Sent = true
-	trip.Pull:Cancel()
 	local arrival = trip.Arrival
 	if arrival and arrival.Parent then
-		-- Os marcadores já ficam na altura da raiz do avatar.
-		trip.Character:PivotTo(arrival.CFrame)
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { trip.Character, arrival }
+		params.RespectCanCollide = true
+		local ground = workspace:Raycast(arrival.Position, -Vector3.yAxis * 12, params)
+		if not ground then release(player, trip, true) return end
+		local leg = trip.Character:FindFirstChild("Left Leg")
+		local height = trip.Root.Size.Y / 2 + hum.HipHeight
+		if hum.RigType == Enum.HumanoidRigType.R6 and leg and leg:IsA("BasePart") then height += leg.Size.Y end
+		local target = CFrame.new(ground.Position + Vector3.yAxis * (height + 0.06)) * arrival.CFrame.Rotation
+		trip.Character:PivotTo(target)
 		player:SetAttribute("World", trip.World)
-		release(player, trip, false)
-		SyncService.fx(player, "PortalArrived", { Token = trip.Token, Target = arrival.CFrame })
+		SyncService.fx(player, "PortalArrived", { Token = trip.Token, Target = target, Ground = ground.Position })
 	elseif trip.PlaceId then
 		local options = Instance.new("TeleportOptions")
 		options:SetTeleportData({ From = Config.Worlds.current(), World = trip.World })
@@ -85,6 +98,40 @@ local function commit(player: Player, trip: Trip)
 		if not ok then release(player, trip, true) end
 	else
 		release(player, trip, true)
+	end
+end
+
+-- Leva o jogador de volta à cidade (desmaio do Domador). Cancela uma viagem em curso.
+-- No mesmo place: direto ao Arrival_Hub. Em outro place (mundo publicado): teletransporte ao Hub.
+function PortalService.sendHome(player: Player)
+	local trip = pending[player]
+	if trip then
+		release(player, trip, false)
+		SyncService.fx(player, "PortalCancel", { Token = trip.Token })
+	end
+	local arrival = arrivalFor("Hub")
+	local character = player.Character
+	if arrival and character then
+		pcall(function()
+			player:RequestStreamAroundAsync(arrival.Position, 2)
+		end)
+		if character.Parent then
+			character:PivotTo(arrival.CFrame)
+			local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if root then
+				root.AssemblyLinearVelocity = Vector3.zero
+			end
+		end
+		player:SetAttribute("World", "Hub")
+		return
+	end
+	local hub = Config.Worlds.Hub
+	if hub and hub.PlaceId and hub.PlaceId ~= game.PlaceId and not RunService:IsStudio() then
+		local options = Instance.new("TeleportOptions")
+		options:SetTeleportData({ From = Config.Worlds.current(), World = "Hub" })
+		pcall(function()
+			TeleportService:TeleportAsync(hub.PlaceId :: number, { player }, options)
+		end)
 	end
 end
 
@@ -107,12 +154,13 @@ function PortalService.travel(player: Player, id: string, gate: BasePart)
 			notice(player, "n.worldSoon", { world = id })
 			return
 		end
-		if Formulas.teamStrength(data) < def.Required then
-			notice(player, "n.worldLocked", { n = def.Required })
+		local power = Formulas.teamPower(data)
+		if power < def.Required then
+			notice(player, "n.worldLocked", { n = def.Required, have = power })
 			return
 		end
 	end
-	if CaptureService.isCapturing(player) or player:GetAttribute("BattleTarget") ~= nil then
+	if CaptureService.isCapturing(player) or player:GetAttribute("BattleTarget") ~= nil or player:GetAttribute("TamerDown") then
 		return
 	end
 	local def = Config.Worlds[id]
@@ -123,24 +171,33 @@ function PortalService.travel(player: Player, id: string, gate: BasePart)
 		notice(player, "n.teleportStudio")
 		return
 	end
-	if not character or root.Anchored then return end
-	-- Acelera até o plano do véu, mantendo os pés no degrau.
+	if not character then return end
+	-- Se a viagem falhar, o jogador volta para fora do véu, do lado de onde veio.
 	local normal = gate.CFrame.LookVector
 	local depth = (gate.Position-root.Position):Dot(normal)
-	local pull = TweenService:Create(root, TweenInfo.new(.42, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-		CFrame = root.CFrame + normal*math.clamp(depth, -4, 4),
-	})
+	local side = if depth < 0 then -1 else 1
+	local retreat = normal * side * math.max(0, gate.Size.Z / 2 + 5 - math.abs(depth))
 	serial += 1
 	local trip: Trip = {
-		Pull = pull, Token = serial, Root = root, Character = character, World = id, Arrival = arrival,
+		Token = serial, Root = root, Character = character, World = id, Arrival = arrival,
 		PlaceId = remoteId, Covered = false, Loaded = not arrival, Sent = false,
+		Origin = character:GetPivot() - retreat, Previous = player:GetAttribute("World") or "Hub", Focus = false,
 	}
 	pending[player] = trip
+	player:SetAttribute("PortalTravel", true)
 	busy[player] = os.clock()
-	root.Anchored = true
-	pull:Play()
-	task.delay(if remoteId then 18 else 7, function() release(player, trip, true) end)
-	SyncService.fx(player, "PortalWarp", { Token = serial, World = id, Remote = remoteId ~= nil })
+	task.delay(Config.Portal.Timeout, function() release(player, trip, true) end)
+	local expected = nil
+	if arrival then
+		expected = Scene.scan(arrival.Position)
+		if workspace.StreamingEnabled then
+			trip.Focus = pcall(function() player:AddReplicationFocus(arrival) end)
+		end
+	end
+	SyncService.fx(player, "PortalWarp", {
+		Token = trip.Token, World = id, Remote = remoteId ~= nil,
+		Target = if arrival then arrival.CFrame else nil, Expected = expected, Gate = gate.CFrame,
+	})
 	if arrival then
 		task.spawn(function()
 			pcall(function() player:RequestStreamAroundAsync(arrival.Position, 3) end)
@@ -169,6 +226,15 @@ local function hook(model: Instance)
 end
 
 function PortalService.Start()
+	Remote.on("PortalReady", { capacity = 4, refill = 2 }, function(player, token, success)
+		local trip = pending[player]
+		if not trip or trip.Token ~= token or not trip.Arrival then return end
+		if success == false then
+			release(player, trip, true)
+		elseif success == true and trip.Sent then
+			release(player, trip, false)
+		end
+	end)
 	Remote.on("PortalCovered", { capacity = 4, refill = 2 }, function(player, token)
 		local trip = pending[player]
 		if trip and token == trip.Token then
@@ -199,7 +265,8 @@ function PortalService.Start()
 		setup(player)
 	end
 	Players.PlayerRemoving:Connect(function(player)
-		pending[player] = nil
+		local trip = pending[player]
+		if trip then release(player, trip, false) end
 		busy[player] = nil
 		lastNotice[player] = nil
 	end)

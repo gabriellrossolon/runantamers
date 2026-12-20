@@ -6,6 +6,7 @@ export type SfxDef = { Id: number, Volume: number, PitchJitter: number? }
 
 local Sfx: { [string]: SfxDef } = {
 	UiClick = { Id = 90131163815841, Volume = 0.6, PitchJitter = 0.06 },
+	Voice = { Id = 103160271338187, Volume = 0.32 }, -- bip 8-bit das falas (tools/voice_blip.py); tom por NPC no cliente
 	UiHover = { Id = 88442833509532, Volume = 0.35, PitchJitter = 0.1 },
 	PanelOpen = { Id = 9126229255, Volume = 0.35 },
 	PanelClose = { Id = 9126228631, Volume = 0.3 },
@@ -31,6 +32,8 @@ local Sfx: { [string]: SfxDef } = {
 	Foliage = { Id = 9114518077, Volume = 0.6, PitchJitter = 0.1 }, -- ProSoundEffects
 	Chomp = { Id = 137096768206416, Volume = 0.8, PitchJitter = 0.12 },
 	Hit = { Id = 84911417612526, Volume = 0.6, PitchJitter = 0.15 },
+	DodgeWhoosh = { Id = 111254855668531, Volume = 0.7, PitchJitter = 0.08 }, -- "cloth fast whoosh"
+	DodgeLand = { Id = 9113481839, Volume = 0.35, PitchJitter = 0.1 }, -- ProSoundEffects body fall
 	EggCrack = { Id = 9113959343, Volume = 0.9, PitchJitter = 0.08 }, -- ProSoundEffects
 	EggRise = { Id = 9043344379, Volume = 0.7 }, -- APM: ruído reverso que sobe até a explosão
 	EggShimmer = { Id = 9125635667, Volume = 0.6 }, -- ProSoundEffects: sininhos mágicos

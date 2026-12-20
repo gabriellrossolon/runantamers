@@ -2,7 +2,7 @@
 
 > Documento do dono (recebido em 17/12/2026). Direção aprovada, não calendário nem especificação fechada. Texto original abaixo, sem alterações de conteúdo.
 
-# Catch & Evolve! — Pós-MVP & Future Plans
+# Runan Tamers — Pós-MVP & Future Plans
 
 **Backlog de expansão | 17/12/2026**
 

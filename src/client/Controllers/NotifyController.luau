@@ -9,6 +9,8 @@ local Net = require(Shared.Net)
 local Locale = require(Shared.Locale)
 local Theme = require(script.Parent.Parent.UI.Theme)
 local Build = require(script.Parent.Parent.UI.Build)
+local Layout = require(script.Parent.Parent.UI.HudLayout)
+local Art = require(script.Parent.Parent.UI.Art)
 local Audio = require(script.Parent.Parent.Lib.Audio)
 
 local NotifyController = {}
@@ -19,6 +21,12 @@ local COLORS = {
 	success = Theme.Good,
 	error = Theme.Bad,
 	reward = Theme.Gold,
+}
+local ICONS = {
+	info = "Bubble",
+	success = "Check",
+	error = "Close",
+	reward = "Sparkle",
 }
 local SOUNDS = {
 	info = "Notify",
@@ -39,20 +47,23 @@ function NotifyController.show(text: string, kind: string?)
 	local color = COLORS[k] or Theme.Info
 	local toast = Build.new("Frame", {
 		Name = "Toast",
-		Size = UDim2.fromOffset(330, 40),
-		BackgroundColor3 = Color3.new(1, 1, 1),
+		Size = UDim2.fromOffset(330, 42),
+		BackgroundTransparency = 1,
 		LayoutOrder = -math.floor(os.clock() * 100),
 		Parent = container,
 	}, {
-		Build.corner(UDim.new(0, 10)),
-		Build.gradient(Color3.fromRGB(36,50,75),Color3.fromRGB(14,22,38)),
-		Build.stroke(color, 1.4, 0.12),
-		Build.new("UISizeConstraint", { MaxSize = Vector2.new(330, 40) }),
+		Build.new("UISizeConstraint", { MaxSize = Vector2.new(330, 42) }),
 	})
-	toast.Size = UDim2.new(1, 0, 0, 40)
+	toast.Size = UDim2.new(1, 0, 0, 42)
+	-- Plaquinha (arte do lote 1) tingida pelo tipo do aviso, com o ícone do tipo.
+	Art.frame("Pill", { Name = "Skin", ZIndex = 0, ImageColor3 = color:Lerp(Color3.new(1, 1, 1), 0.5), Parent = toast }, 0.2)
+	Art.icon(ICONS[k] or "Bubble", {
+		Name = "Icon", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0),
+		Size = UDim2.fromOffset(28, 28), ZIndex = 2, Parent = toast,
+	})
 	Build.text({
-		Size = UDim2.new(1, -24, 1, -10),
-		Position = UDim2.fromOffset(12, 5),
+		Size = UDim2.new(1, -54, 1, -12),
+		Position = UDim2.fromOffset(40, 6),
 		Text = text,
 		MaxTextSize = 17,
 		Parent = toast,
@@ -103,15 +114,30 @@ function NotifyController.Init()
 	}, { Build.list(Enum.FillDirection.Vertical, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Top) })
 	local function fit()
 		local size = gui.AbsoluteSize
-		local tiny = size.X < 540
-		local fight = Players.LocalPlayer:GetAttribute("BattleTarget") ~= nil
-		container.Size = UDim2.fromOffset(if tiny then math.min(size.X-28,260) else math.clamp(size.X*.32,208,330), 130)
-		if size.Y < 460 then
-			container.Size = UDim2.fromOffset(226, 46)
-			container.Position = if fight then UDim2.new(.5,113,0,86) else UDim2.new(1,-14,0,62)
-			return
+		local tiny = size.X < 610
+		local target = Players.LocalPlayer:GetAttribute("BattleTarget")
+		local fight = target ~= nil
+		local _,_,top = Layout.top(size)
+		local y = top+4
+		if fight then
+			y = if size.X<540 then 249 elseif size.X<980 then 14+110*math.clamp(size.Y/570,.74,1.06) else 66
+		elseif size.X<540 then
+			y += 118
 		end
-		container.Position = UDim2.new(1,-14,0,if tiny then (if fight then 169 else 143) elseif fight and size.X<900 then 92 else 70)
+		local width = if tiny or size.Y<460 then math.min(size.X-28,244) else math.clamp(size.X*.32,208,330)
+		local right = 12
+		if string.sub(tostring(target),1,6) == "Dummy_" then
+			right = math.ceil(268*Layout.trainingScale(size))+20
+			if size.X<540 then
+				y = 22+110*math.clamp((size.X-32)/408,.74,1.06)+117*Layout.trainingScale(size)
+				width = size.X-right-10
+			else
+				width = math.min(width, math.max(140,size.X-right-210))
+				y = math.max(y,132)
+			end
+		end
+		container.Size = UDim2.fromOffset(width,94)
+		container.Position = UDim2.new(1,-right,0,y)
 	end
 	Players.LocalPlayer:GetAttributeChangedSignal("BattleTarget"):Connect(fit)
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)

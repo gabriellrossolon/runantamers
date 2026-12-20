@@ -1,4 +1,4 @@
-# Documentação do projeto — Catch & Evolve!
+# Documentação do projeto — Runan Tamers
 
 Ordem de leitura e o que manda em caso de conflito (do mais forte para o mais fraco):
 
@@ -13,6 +13,10 @@ Ordem de leitura e o que manda em caso de conflito (do mais forte para o mais fr
 **ARQUITETURA_ATUAL.md**: mapa do código como ele está hoje (módulos, padrões aplicados, eventos e contratos). Atualizar junto com o código.
 
 Apoio (não manda em regra de jogo): **RESUMO.md**, resumo do jogo voltado ao jogador.
+
+**PODERES.md**: categorias de poderes (entrega e efeito), status e o kit de 3 poderes de cada espécie.
+
+**ELEMENTOS.md**: ciclo dos 7 elementos, multiplicadores, elemento de cada espécie e próximas fases.
 
 **BALANCEAMENTO.md**: lista do que ainda precisa de número. Os valores provisórios em uso ficam em `src/shared/Config`.
 

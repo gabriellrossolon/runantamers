@@ -3,7 +3,7 @@
 > Documento do dono (recebido em 17/12/2026). Texto original abaixo, sem alterações de conteúdo.
 > As caixas só são marcadas depois de inspeção ou teste, registrando arquivos, resultado e bloqueios.
 
-# Catch & Evolve! — Checklist de Implementação e QA
+# Runan Tamers — Checklist de Implementação e QA
 
 **Documento técnico sugerido | 17/12/2026**
 

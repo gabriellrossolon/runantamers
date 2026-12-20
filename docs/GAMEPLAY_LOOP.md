@@ -2,11 +2,11 @@
 
 > Documento do dono (recebido em 17/12/2026). Texto original abaixo, sem alterações de conteúdo.
 
-# Catch & Evolve! — Gameplay Core & Loop
+# Runan Tamers — Gameplay Core & Loop
 
 ## 1. Conceito principal
 
-Catch & Evolve! é um jogo multiplayer de combate, domesticação, coleção e aprimoramento de criaturas.
+Runan Tamers é um jogo multiplayer de combate, domesticação, coleção e aprimoramento de criaturas.
 
 O jogador assume o papel de um Domador, explorando diferentes mundos, enfrentando criaturas selvagens, domesticando novos exemplares e fortalecendo sua equipe através da ascensão.
 

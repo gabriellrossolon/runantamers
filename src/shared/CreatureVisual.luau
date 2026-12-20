@@ -1,6 +1,6 @@
 --!strict
 -- Visual das criaturas: modelo real (Meshy) de ReplicatedStorage/Assets/Creatures/<Espécie> quando existe,
--- senão placeholder procedural. Também aplica mutação/tamanho.
+-- senão placeholder procedural. Também aplica variante elemental e tamanho.
 -- Compartilhado: servidor monta criaturas do mundo; cliente monta previews (ViewportFrame).
 -- Pivô na base (pés): PivotTo(cframeDoChão) apoia no chão. Frente = -Z.
 -- Modelos reais: Model com PrimaryPart "Body" (MeshPart + SurfaceAppearance), pivô na base, frente -Z.
@@ -35,7 +35,60 @@ local function ellipsoid(name: string, size: Vector3, cf: CFrame, color: Color3)
 	return p
 end
 
+-- Prévia para lugares sem a malha importada. Os grupos usam os mesmos pivôs do rig.
+local function bloomback(): Model
+	local model = Instance.new("Model")
+	model.Name = "Bloomback"
+	local rgb, vec, at = Color3.fromRGB, Vector3.new, CFrame.new
+	local leaf, cream, plum = rgb(115,158,49), rgb(255,216,141), rgb(126,41,142)
+	local body = ellipsoid("Body",vec(2.68,2.13,2.88),at(0,1.34,0),leaf)
+	body.Parent, body.CanQuery = model, true
+	body.PivotOffset = at(0,-1.34,0)
+	model.PrimaryPart = body
+	local root = Instance.new("Bone")
+	root.Name, root.Parent = "PoseRoot", body
+	local function group(name: string, pivot: CFrame): Model
+		local bone = Instance.new("Bone")
+		bone.Name, bone.CFrame, bone.Parent = name, body.CFrame:ToObjectSpace(pivot), root
+		local g = Instance.new("Model")
+		g.Name, g.WorldPivot, g.Parent = name, pivot, model
+		return g
+	end
+	local head = group("Crown",at(0,1.23,-1.06))
+	ellipsoid("Face",vec(1.64,1.15,1.02),at(0,1.32,-1.27),cream).Parent = head
+	ellipsoid("Nose",vec(.23,.16,.15),at(0,1.16,-1.78),rgb(65,32,44)).Parent = head
+	for _, sign in {-1,1} do
+		local side = if sign==1 then "R" else "L"
+		local ear = at(sign*.61,1.86,-1.27)*CFrame.Angles(0,0,-sign*.48)
+		ellipsoid("Ear",vec(.49,.72,.33),ear,cream).Parent = head
+		ellipsoid("Inner",vec(.28,.47,.14),ear*at(0,0,-.13),rgb(189,104,75)).Parent = head
+		ellipsoid("Eye",vec(.19,.27,.13),at(sign*.36,1.36,-1.72),rgb(41,20,41)).Parent = head
+		ellipsoid("Glint",vec(.065,.07,.05),at(sign*.36-.03,1.42,-1.78),Color3.new(1,1,1)).Parent = head
+		for _, front in {true,false} do
+			local z = if front then -.68 else .53
+			local paw = group((if front then "Foot" else "Rear")..side,at(sign*.71,.6,z))
+			ellipsoid("Leg",vec(.59,.88,.62),at(sign*.71,.51,z),cream).Parent = paw
+			ellipsoid("Paw",vec(.56,.32,.65),at(sign*.71,.16,z-.06),rgb(136,76,53)).Parent = paw
+		end
+	end
+	local cap = group("Quills",at(0,1.14,.16))
+	ellipsoid("Mantle",vec(2.89,2.2,2.63),at(0,1.51,.32),plum).Parent = cap
+	for row = 0, 2 do
+		for i = -3,3 do
+			local angle = i*.45 + (row%2)*.12
+			local cf = at(0,1.44,.85-row*.74)*CFrame.Angles(.52-row*.35,0,angle)*at(0,1.13,0)
+			local bud = (i+row)%3 == 0
+			ellipsoid("Petal",vec(.65,1.05,.67),cf,if bud then rgb(236,83,187) else rgb(176,57,189)).Parent = cap
+			if bud then
+				ellipsoid("Sepal",vec(.76,.44,.73),cf*at(0,-.16,0),leaf).Parent = cap
+			end
+		end
+	end
+	return model
+end
+
 function CreatureVisual.procedural(speciesId: string): Model
+	if speciesId == "Bloomback" then return bloomback() end
 	local sp = Config.Species.ById[speciesId]
 	assert(sp, `Espécie desconhecida: {speciesId}`)
 	local v = sp.Visual
@@ -113,13 +166,19 @@ function CreatureVisual.sparkles(target: BasePart, color: Color3, rate: number):
 	return emitter
 end
 
--- Aplica mutação, brilho de raridade e tamanho a um modelo já montado (com PrimaryPart).
 -- Modelo real da espécie (clone) ou nil.
-function CreatureVisual.asset(speciesId: string): Model?
+-- stage (evolução, Config/Evolution): usa "<Espécie>_<Estágio>" se existir; senão o modelo base.
+function CreatureVisual.asset(speciesId: string, stage: number?): Model?
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local creatures = assets and assets:FindFirstChild("Creatures")
 	local rigs = assets and assets:FindFirstChild("RiggedCreatures")
-	local found = (rigs and rigs:FindFirstChild(speciesId)) or (creatures and creatures:FindFirstChild(speciesId))
+	local found: Instance? = nil
+	local s = Config.Evolution.clamp(stage)
+	if s > 1 and Config.Evolution.hasModel(speciesId, s) then
+		local name = Config.Evolution.modelName(speciesId, s)
+		found = (rigs and rigs:FindFirstChild(name)) or (creatures and creatures:FindFirstChild(name))
+	end
+	found = found or (rigs and rigs:FindFirstChild(speciesId)) or (creatures and creatures:FindFirstChild(speciesId))
 	if not (found and found:IsA("Model") and found.PrimaryPart) then
 		return nil
 	end
@@ -142,31 +201,49 @@ function CreatureVisual.asset(speciesId: string): Model?
 end
 
 -- Ponto único para montar uma criatura (mundo, trabalhador, prévias de UI).
-function CreatureVisual.model(speciesId: string): Model
-	return CreatureVisual.asset(speciesId) or CreatureVisual.procedural(speciesId)
+function CreatureVisual.model(speciesId: string, stage: number?): Model
+	local model = CreatureVisual.asset(speciesId, stage) or CreatureVisual.procedural(speciesId)
+	-- applyVariants lê o estágio para o tamanho extra da evolução.
+	local s = Config.Evolution.clamp(stage)
+	model:SetAttribute("Stage", s)
+	model:SetAttribute("StageModel", s > 1 and Config.Evolution.hasModel(speciesId, s) or nil)
+	return model
 end
 
-function CreatureVisual.applyVariants(model: Model, speciesId: string, mutationId: string, sizeId: string, effects: boolean?)
+-- Aplica variante elemental, brilho de raridade e tamanho a um modelo já montado (com PrimaryPart).
+-- variant = elemento da variante (Config/Variants) ou nil. A tinta vale em todo lugar (mundo e
+-- prévias de UI); o resto do visual da variante (contorno, luz, aura) é do cliente: Lib/VariantFx,
+-- que lê o atributo "Variant".
+function CreatureVisual.applyVariants(model: Model, speciesId: string, variant: string?, sizeId: string, effects: boolean?)
 	local sp = Config.Species.ById[speciesId]
 	local body = model.PrimaryPart :: BasePart
-	local mutation = Config.Variants.MutationById[mutationId]
-	if mutation and mutation.Color then
-		local appearance = body:FindFirstChildOfClass("SurfaceAppearance")
+	local def = Config.Variants.find(speciesId, variant)
+	local look = if def then Config.Variants.Looks[def.Element] else nil
+	-- Skin recolorida (Shared/VariantSkins/<Espécie>_<Elemento>, gerada por tools/variant_skins.py):
+	-- troca a textura inteira. Sem ela, só tinge a textura original.
+	local skins = script.Parent:FindFirstChild("VariantSkins")
+	-- Skin é da textura do modelo base: no estágio evoluído usa "<Espécie>_<Estágio>_<Elemento>" se houver.
+	local stageNo = Config.Evolution.clamp(model:GetAttribute("Stage"))
+	local skinName = if stageNo > 1 and model:GetAttribute("StageModel")
+		then `{Config.Evolution.modelName(speciesId, stageNo)}_{if def then def.Element else ""}`
+		else `{speciesId}_{if def then def.Element else ""}`
+	local skin = if def and skins then skins:FindFirstChild(skinName) else nil
+	local appearance = body:FindFirstChildOfClass("SurfaceAppearance")
+	if skin and appearance then
+		appearance:Destroy()
+		skin:Clone().Parent = body
+		model:SetAttribute("VariantSkin", true)
+	elseif look then
 		if appearance then
 			-- Modelo texturizado: tinge a textura (Color da peça não afeta SurfaceAppearance).
-			appearance.Color = mutation.Color
-		else
-			body.Color = mutation.Color
-			if mutation.Material then
-				body.Material = mutation.Material
-			end
+			appearance.Color = look.Tint
+		elseif not (body:IsA("MeshPart") and body.TextureID ~= "") then
+			body.Color = body.Color:Lerp(look.Fill, 0.6)
 		end
 	end
-	if effects ~= false then
-		if mutation and mutation.Sparkles then
-			CreatureVisual.sparkles(body, mutation.UiColor, 6 + mutation.Multiplier)
-		end
-		local rarity = Config.Rarities[sp.Rarity]
+	local rarityId = if def then def.Tier else sp.Rarity
+	if effects ~= false and not def then
+		local rarity = Config.Rarities[rarityId]
 		if rarity.Index >= 4 then
 			local light = Instance.new("PointLight")
 			light.Color = rarity.Color
@@ -177,13 +254,16 @@ function CreatureVisual.applyVariants(model: Model, speciesId: string, mutationI
 		end
 	end
 	local size = Config.Variants.SizeById[sizeId]
-	if size and size.Scale ~= 1 then
-		model:ScaleTo(size.Scale)
+	local stage = Config.Evolution.Stages[Config.Evolution.clamp(model:GetAttribute("Stage"))]
+	local scale = (if size then size.Scale else 1) * stage.Scale
+	if scale ~= 1 then
+		model:ScaleTo(scale)
 	end
 	model:SetAttribute("Species", speciesId)
-	model:SetAttribute("Mutation", mutationId)
+	model:SetAttribute("Variant", if def then def.Element else nil)
 	model:SetAttribute("Size", sizeId)
-	model:SetAttribute("Rarity", sp.Rarity)
+	model:SetAttribute("Rarity", rarityId)
+	model:SetAttribute("Element", if def then def.Element else sp.Element)
 end
 
 return CreatureVisual

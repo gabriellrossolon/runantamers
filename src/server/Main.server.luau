@@ -16,7 +16,9 @@ local log = Log.new("Main")
 local ORDER = {
 	"DataService",
 	"SyncService",
+	"TalentService",
 	"SettingsService",
+	"SpellBookService",
 	"FollowerService",
 	"InventoryService",
 	"EconomyService",
@@ -24,10 +26,16 @@ local ORDER = {
 	"SpawnService",
 	"CaptureService",
 	"TeamService",
+	"FusionService",
+	"TamerService",
 	"SkillService",
 	"CombatService",
+	"WildAIService",
 	"PortalService",
+	"MountService",
 	"EggService",
+	"HospitalService",
+	"LabService",
 	"DevService",
 }
 

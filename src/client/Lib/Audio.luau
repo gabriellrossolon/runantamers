@@ -44,7 +44,7 @@ function Audio.preload()
 	end
 end
 
-type Options = { pitch: number?, volume: number? }
+type Options = { pitch: number?, volume: number?, keep: boolean? }
 
 local function spawnPlayer(name: string, opts: Options?): AudioPlayer?
 	if not Audio.enabled then
@@ -60,9 +60,11 @@ local function spawnPlayer(name: string, opts: Options?): AudioPlayer?
 	p.PlaybackSpeed = ((opts and opts.pitch) or 1) * (1 + rng:NextNumber(-jitter, jitter))
 	p.Volume = def.Volume * ((opts and opts.volume) or 1)
 	p.Parent = folder
-	task.delay(8, function()
-		p:Destroy()
-	end)
+	if not (opts and opts.keep) then
+		task.delay(8, function()
+			p:Destroy()
+		end)
+	end
 	return p
 end
 
@@ -71,6 +73,25 @@ local function wire(source: Instance, target: Instance)
 	w.SourceInstance = source
 	w.TargetInstance = target
 	w.Parent = source
+end
+
+function Audio.sustain(name: string): AudioPlayer?
+	local p = spawnPlayer(name, { volume = 0 })
+	if not p then return nil end
+	wire(p, output)
+	p.Looping = true
+	p:Play()
+	return p
+end
+
+-- Laço contínuo (ex.: zumbido da montaria) que não se apaga sozinho: quem chama dá Destroy.
+function Audio.loop(name: string): AudioPlayer?
+	local p = spawnPlayer(name, { volume = 0, keep = true })
+	if not p then return nil end
+	wire(p, output)
+	p.Looping = true
+	p:Play()
+	return p
 end
 
 function Audio.play(name: string, opts: Options?)

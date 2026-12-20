@@ -9,6 +9,7 @@ local Players = game:GetService("Players")
 
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Config = require(Shared.Config)
+local Formulas = require(Shared.Util.Formulas)
 local CreatureFactory = require(script.Parent.Parent.Lib.CreatureFactory)
 local DataService = require(script.Parent.DataService)
 
@@ -60,18 +61,77 @@ function FollowerService.refresh(player: Player)
 		local rec = data.Creatures[id]
 		local species = rec and Config.Species.ById[rec.Species]
 		if rec and species then
-			local model = CreatureFactory.build(rec.Species, rec.Mutation, rec.Size)
+			local model = CreatureFactory.build(rec.Species, rec.Element, rec.Size, rec.Stage)
 			model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 			model:SetAttribute("CreatureId", id)
 			model:SetAttribute("OwnerUserId", player.UserId)
 			model:SetAttribute("Index", index)
 			model:SetAttribute("Species", rec.Species)
-			model:SetAttribute("Rarity", species.Rarity)
-			model:SetAttribute("Mutation", rec.Mutation)
 			model:SetAttribute("Size", rec.Size)
+			model:SetAttribute("Level", rec.Level or 1)
+			model:SetAttribute("Stars", rec.Stars or 1)
+			model:SetAttribute("Spd", Formulas.spdMult(rec)) -- SPD: passo do seguidor (cliente)
+			-- Vida na placa (a barra aparece em cima do companheiro, para todos verem a luta).
+			local TeamService = require(script.Parent.TeamService) :: any
+			model:SetAttribute("MaxHP", TeamService.maxHp(player, rec))
+			model:SetAttribute("HP", math.ceil(TeamService.hp(player, id)))
 			model:PivotTo(CFrame.new(startPosition(player, index)))
 			CollectionService:AddTag(model, TAG)
 			model.Parent = folder
+		end
+	end
+end
+
+-- Nível mudou (TeamService.grantXp): a etiqueta do companheiro acompanha.
+function FollowerService.setLevel(player: Player, id: string, level: number)
+	for _, model in folderFor(player):GetChildren() do
+		if model:GetAttribute("CreatureId") == id then
+			model:SetAttribute("Level", level)
+		end
+	end
+end
+
+-- Evoluiu: troca o modelo do companheiro (o novo nasce no lugar do antigo).
+function FollowerService.rebuild(player: Player, id: string)
+	local folder = root and root:FindFirstChild(tostring(player.UserId))
+	local at: CFrame? = nil
+	if folder then
+		for _, model in folder:GetChildren() do
+			if model:GetAttribute("CreatureId") == id then
+				at = (model :: Model):GetPivot()
+				model:Destroy()
+			end
+		end
+	end
+	FollowerService.refresh(player)
+	if at and folder then
+		for _, model in folder:GetChildren() do
+			if model:GetAttribute("CreatureId") == id then
+				(model :: Model):PivotTo(at)
+			end
+		end
+	end
+end
+
+-- Estrelas mudaram (fusão): a placa e a aura do companheiro acompanham.
+function FollowerService.setStars(player: Player, id: string, stars: number)
+	for _, model in folderFor(player):GetChildren() do
+		if model:GetAttribute("CreatureId") == id then
+			model:SetAttribute("Stars", stars)
+		end
+	end
+end
+
+-- Vida mudou (TeamService): a barra em cima do companheiro acompanha.
+function FollowerService.setHp(player: Player, id: string, hp: number, max: number)
+	local folder = root and root:FindFirstChild(tostring(player.UserId))
+	if not folder then
+		return
+	end
+	for _, model in folder:GetChildren() do
+		if model:GetAttribute("CreatureId") == id then
+			model:SetAttribute("MaxHP", max)
+			model:SetAttribute("HP", math.ceil(hp))
 		end
 	end
 end

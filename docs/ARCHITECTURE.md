@@ -3,7 +3,7 @@
 > Documento do dono (recebido em 17/12/2026). Vale para qualquer IA ou pessoa que mexer no projeto (Claude, GPT etc.).
 > Texto original abaixo, sem alterações de conteúdo.
 
-# Catch & Evolve! — Padrões de Desenvolvimento e Arquitetura
+# Runan Tamers — Padrões de Desenvolvimento e Arquitetura
 
 ## 1. Objetivo
 

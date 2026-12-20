@@ -23,6 +23,8 @@ local DataService = require(script.Parent.DataService)
 local SyncService = require(script.Parent.SyncService)
 local SpawnService = require(script.Parent.SpawnService)
 local InventoryService = require(script.Parent.InventoryService)
+local TeamService = require(script.Parent.TeamService)
+local TalentService = require(script.Parent.TalentService)
 local EconomyService = require(script.Parent.EconomyService)
 
 local log = Log.new("CaptureService")
@@ -32,7 +34,9 @@ type Session = {
 	Id: string,
 	SpawnId: string,
 	Species: string,
-	Mutation: string,
+	Variant: string?,
+	Level: number,
+	Stars: number,
 	Size: string,
 	Rarity: string,
 	FoodId: string,
@@ -117,7 +121,7 @@ local function succeed(player: Player, s: Session)
 		finish(player, "NoFood")
 		return
 	end
-	local id, isNew = InventoryService.grant(player, s.Species, s.Mutation, s.Size)
+	local id, isNew = InventoryService.grant(player, s.Species, s.Variant, s.Size, s.Level, s.Stars)
 	if not id then
 		EconomyService.grantFood(player, s.FoodId, 1) -- devolve
 		finish(player, "InventoryFull")
@@ -127,34 +131,44 @@ local function succeed(player: Player, s: Session)
 	if data then
 		data.Stats.Fed = (data.Stats.Fed or 0) + 1
 	end
+	InventoryService.autoEquip(player, id) -- vaga no time: já entra
 	sessions[player] = nil
-	local position = SpawnService.markCaptured(s.SpawnId)
+	local position = SpawnService.markCaptured(s.SpawnId, "Tamed")
+	require(script.Parent.SpellBookService).rollShard(player, Formulas.elementOf({ Species = s.Species, Element = s.Variant }), false, position)
 	Remote.fire("CaptureEnded", player, {
 		SessionId = s.Id,
 		Result = "Success",
 		Species = s.Species,
-		Mutation = s.Mutation,
+		Variant = s.Variant,
+		Level = s.Level,
+		Stars = s.Stars,
 		Size = s.Size,
 		Rarity = s.Rarity,
 		CreatureId = id,
 		IsNew = isNew,
 		FoodId = s.FoodId,
 	})
-	SyncService.fxAll("CaptureSuccess", { UserId = player.UserId, Position = position, Rarity = s.Rarity })
+	SyncService.fxAll("CaptureSuccess", {
+		UserId = player.UserId, SpawnId = s.SpawnId, Position = position, Rarity = s.Rarity, Species = s.Species,
+	})
+	-- Vitória por domar: o time ganha XP (Config/Levels).
+	local xp = math.round(Config.Levels.xpReward(s.Rarity, s.Level) * Config.Levels.TameXpShare)
+	TeamService.grantXp(player, xp)
+	TalentService.grantXp(player, xp * Config.Levels.Tamer.XpShare)
 	local rarityDef = Config.Rarities[s.Rarity]
-	local mutated = Config.Capture.AnnounceMutations and s.Mutation ~= "Normal"
-	if (rarityDef and rarityDef.Index >= Config.Capture.AnnounceMinRarity) or mutated then
+	local variant = Config.Capture.AnnounceVariants and s.Variant ~= nil
+	if (rarityDef and rarityDef.Index >= Config.Capture.AnnounceMinRarity) or variant then
 		-- Anúncio para o servidor todo: aviso + raio de luz no local da captura (só visual).
 		SyncService.fxAll("RareCatch", {
 			UserId = player.UserId,
 			Name = player.DisplayName,
 			Species = s.Species,
 			Rarity = s.Rarity,
-			Mutation = s.Mutation,
+			Variant = s.Variant,
 			Position = position,
 		})
 	end
-	log:info(`{player.UserId} capturou {s.Species} ({s.Mutation}/{s.Size})`)
+	log:info(`{player.UserId} capturou {s.Species} ({s.Variant or "-"}/{s.Size})`)
 end
 
 local function validTarget(player: Player, spawnId: string): any?
@@ -212,7 +226,9 @@ function CaptureService.choose(player: Player, spawnId: string): boolean
 		SpawnId = spawnId,
 		Species = spawn.Species,
 		Rarity = spawn.Rarity,
-		Mutation = spawn.Mutation,
+		Variant = spawn.Variant,
+		Level = spawn.Level,
+		Stars = spawn.Stars,
 		Size = spawn.Size,
 		Deadline = deadline,
 	})
@@ -229,6 +245,8 @@ local function start(player: Player, spawnId: string, foodId: string): boolean
 	if not spawn or not item or (data.Food[foodId] or 0) <= 0 then
 		return false
 	end
+	local boss = spawn.Species == "Runebark"
+	if boss and foodId ~= Config.Runebark.Fruit then return false end
 	local rarity = Config.Rarities[spawn.Rarity]
 	local window, rounds, taste = Formulas.feedModifiers(spawn.Species, foodId)
 	learnTaste(data, spawn.Species, item.Type, taste)
@@ -237,20 +255,22 @@ local function start(player: Player, spawnId: string, foodId: string): boolean
 
 	counter += 1
 	local t = now()
-	local zoneWidth = math.min(Cfg.MaxZoneWidth, rarity.ZoneWidth * window)
+	local zoneWidth = if boss then .095 else math.min(Cfg.MaxZoneWidth, rarity.ZoneWidth * window)
 	local session: Session = {
 		Id = `{player.UserId}-{counter}`,
 		SpawnId = spawnId,
 		Species = spawn.Species,
-		Mutation = spawn.Mutation,
+		Variant = spawn.Variant,
+		Level = spawn.Level,
+		Stars = spawn.Stars or 1,
 		Size = spawn.Size,
 		Rarity = spawn.Rarity,
 		FoodId = foodId,
 		Taste = taste,
-		HitsNeeded = math.max(2, (Cfg.FeedRounds[spawn.Rarity] or 3) + rounds),
+		HitsNeeded = if boss then Config.Runebark.Hits else math.max(2, (Cfg.FeedRounds[spawn.Rarity] or 3) + rounds),
 		Hits = 0,
 		Failures = 0,
-		MaxFailures = rarity.MaxFailures + (if taste == "Love" then 1 else 0),
+		MaxFailures = if boss then 2 else rarity.MaxFailures + (if taste == "Love" then 1 else 0),
 		Start = t + 1.2, -- respiro para a reação do monstro antes do indicador andar
 		Deadline = t + Cfg.SessionTimeout,
 		Period = rarity.IndicatorPeriod,
@@ -262,7 +282,9 @@ local function start(player: Player, spawnId: string, foodId: string): boolean
 
 	local payload = publicState(session)
 	payload.Species = session.Species
-	payload.Mutation = session.Mutation
+	payload.Variant = session.Variant
+	payload.Level = session.Level
+	payload.Stars = session.Stars
 	payload.Size = session.Size
 	payload.Rarity = session.Rarity
 	payload.SpawnId = spawnId

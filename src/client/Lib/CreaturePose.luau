@@ -3,15 +3,17 @@
 local Pose = {}
 -- Alcance de meia passada e altura do pé relativos à altura do bicho, ciclos/s.
 local gait = {
+	Bloomback = { .114, .068, 3.35 },
 	Mossy = { .092, .053, 3.9 },
 	Shroom = { .106, .072, 3.45 },
+	Runebark = { .145, .09, 2.2 },
 	Grumble = { .142, .083, 2.15 },
 	Bark = { .112, .064, 3.05 },
 	Sylvar = { .173, .096, 2.8 },
 	Void = { .15, 0, 3 },
 }
 local spirits = { Oculus=true, Phantom=true, Djinn=true, Ignis=true }
--- Voadores: pairam acima do chão e batem as asas (ossos WingL/WingR; a lua do Void é o Crown).
+-- O Void levita com o manto e a lua em movimento.
 local flyers = { Void=true }
 
 
@@ -20,15 +22,23 @@ function Pose.new(model: Model)
 	local body = model.PrimaryPart
 	local root = body and body:FindFirstChild("PoseRoot")
 	local bones: {[string]: Bone} = {}
+	local groups: {[Bone]: Model} = {}
 	local basis = CFrame.identity
 	if root and root:IsA("Bone") then
 		basis = root.CFrame.Rotation
 		for _,bone in root:GetChildren() do
-			if bone:IsA("Bone") then bones[bone.Name] = bone end
+			if bone:IsA("Bone") then
+				bones[bone.Name] = bone
+				if name=="Bloomback" and body and not body:IsA("MeshPart") then
+					local group = model:FindFirstChild(bone.Name)
+					if group and group:IsA("Model") then groups[bone] = group end
+				end
+			end
 		end
 	end
 	return {
-		Name=name, Body=body, Bones=bones, Basis=basis, Inverse=basis:Inverse(),
+		Cast="", Contact=0, Duration=1,
+		Name=name, Body=body, Bones=bones, Groups=groups, Basis=basis, Inverse=basis:Inverse(),
 		Height=model:GetExtentsSize().Y, Style=gait[name] or gait.Shroom,
 		Stride=math.random()*2*math.pi, Move=0, NextUpdate=0, Rate=.94+math.random()*.12,
 	}
@@ -51,6 +61,8 @@ end
 local function apply(s: State, bone: Bone, pose: CFrame)
 	-- A raiz do GLB vem rotacionada 180 graus no importador do Studio.
 	bone.Transform = s.Inverse*pose*s.Basis
+	local group = s.Groups[bone]
+	if group then group:PivotTo(bone.WorldCFrame * bone.Transform) end
 end
 
 local function foot(s: State, bone: Bone, phase: number, move: number, strike: number)
@@ -66,27 +78,23 @@ local function foot(s: State, bone: Bone, phase: number, move: number, strike: n
 	apply(s,bone,CFrame.new(0,h*rise,h*travel)*CFrame.Angles(-.19*flex+.18*strike,0,0))
 end
 
--- Voo: altura de cruzeiro (fração da altura do bicho), batida de asa em repouso e em movimento (Hz).
+-- Levitação do guardião.
 local function fly(s: any, t: number, clock: number, attack: number, brace: number, glance: number): (number,number,number,number)
 	local bones, h = s.Bones, s.Height
 	local move = s.Move
-	-- Atordoado/preparando: desce perto do chão e as asas quase param.
 	local tired = brace
-	local hz = (2.6 + 2.2*move)*(1 - .6*tired) + 3*attack
-	s.Wing = (s.Wing or 0) + 2*math.pi*hz*math.min(t - (s.WingT or t), .1)
-	s.WingT = t
-	local beat = math.sin(s.Wing)
 	local bob = math.sin(clock*2.1)
-	local height = h*(.36 - .24*tired + .05*attack) + h*.045*bob + h*.02*beat*(1 - tired)
+	local height = h*(.36 - .24*tired + .05*attack) + h*.048*bob*(1-.6*tired)
 	if t >= s.NextUpdate then
 		local cam,body = workspace.CurrentCamera,s.Body
 		local dist = if cam and body then (body.Position-cam.CFrame.Position).Magnitude else 0
 		s.NextUpdate = t+(if dist<85 then 0 elseif dist<170 then .05 else .16)
-		-- Asas: arco amplo para cima/baixo; no bote recolhem para trás; cansadas caem.
-		local spread = (.55 + .2*move)*(1 - .55*tired) * (1 - .5*attack)
-		local wing = beat*spread + .25*attack - .35*tired
-		if bones.WingL then apply(s,bones.WingL,CFrame.Angles(0,.35*attack,wing)) end
-		if bones.WingR then apply(s,bones.WingR,CFrame.Angles(0,-.35*attack,-wing)) end
+		local sweep = .1*math.sin(clock*2.1-.65) + .2*move + .35*attack - .12*tired
+		if bones.SleeveL then apply(s,bones.SleeveL,CFrame.Angles(-.24*move,.22*attack,-sweep)) end
+		if bones.SleeveR then apply(s,bones.SleeveR,CFrame.Angles(-.24*move,-.22*attack,sweep)) end
+		if bones.Tail then
+			apply(s,bones.Tail,CFrame.Angles(-.38*move-.24*attack+.1*bob,0,.19*math.sin(clock*2.1-1.3)))
+		end
 		if bones.Crown then
 			-- A lua segue o corpo com atraso (inércia) e olha em volta.
 			apply(s,bones.Crown,CFrame.Angles(.14*math.sin(clock*2.1 - .9) - .25*attack + .2*tired, glance*.5, .12*math.sin(clock*1.3)))
@@ -109,9 +117,51 @@ function Pose.sample(s: State,t: number,attack: number,brace: number,phase: numb
 	local nod = .04*breath-.16*brace-.22*attack
 	local sway = glance*.23
 	local roll,yaw = 0,0
+	if name=="Runebark" then
+		local left = s.Contact-t
+		local casting = s.Cast~="" and left>-.48 and (brace>0 or left<=0)
+		local wind = if casting then math.clamp(1-left/s.Duration,0,1)*math.clamp(left/.17,0,1) else 0
+		local strike = if casting then math.max(0,1-math.abs(left)/.4)^2 else attack
+		local quake = s.Cast=="Quake"
+		local lift = if quake then .72 else .44
+		if bones.Crown then
+			apply(s,bones.Crown,CFrame.Angles(.055*breath+lift*wind-.34*strike-.22*brace,glance*.31,.04*support))
+			for _,sign in {-1,1} do
+				local side = if sign==1 then "R" else "L"
+				local arm,rear = bones["Arm"..side], bones["Rear"..side]
+				local a = s.Stride+(if sign==1 then 0 else math.pi)
+				if rear then foot(s,rear,a+math.pi,move,0) end
+				if arm then
+					if casting or attack>.05 then
+						local w = if s.Cast=="Crush" then (if sign==1 then 1 else .08) elseif quake then .85 else .33
+						apply(s,arm,CFrame.new(0,s.Height*.14*w*wind,-.13*s.Height*strike*w)
+							*CFrame.Angles(w*wind*1.21+.19*strike,0,sign*wind*w*.24))
+					else
+						foot(s,arm,a,move,0)
+					end
+				end
+			end
+		end
+		return s.Height*(.047*wind-.034*strike),.15*wind-.12*strike,.035*support,if s.Cast=="Crush" then -.21*wind else 0
+	end
 	if flyers[name] then return fly(s,t,clock,attack,brace,glance) end
 	if spirits[name] then return .19+.038*breath,-.12*move,.045*breath,glance*.4 end
-	if golem then
+	if name=="Bloomback" then
+		local sniff = idle * math.max(0, math.sin(clock*1.65))^6
+		local left = s.Contact-t
+		local wind = if left > 0 then math.clamp(1-left/math.max(.01,s.Duration),0,1) else 0
+		local release = if s.Cast ~= "" and left <= 0 then math.max(0,1+left/.34)^2 else 0
+		local tuck = math.max(attack,brace,wind,if s.Cast=="BudShell" then release else 0)
+		nod -= .19*sniff + .27*tuck
+		nod += .055*math.cos(2*s.Stride)*move
+		roll = -.045*support
+		sway += .11*glance
+		if bones.Quills and t >= s.NextUpdate then
+			local flare = .035*breath + .13*tuck + .12*release
+			apply(s,bones.Quills,CFrame.new(0,s.Height*flare*.28,0)
+				*CFrame.Angles(-flare+.035*wave,.045*glance,-.05*support))
+		end
+	elseif golem then
 		roll,yaw = -.036*support,.082*wave-.17*attack
 		sway -= roll
 	elseif name=="Mossy" then

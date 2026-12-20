@@ -10,6 +10,7 @@ export type SpeciesDef = {
 	Biome: string, -- "Any" = secreta, aparece em qualquer bioma
 	Rarity: string,
 	Visual: { Shape: Shape, Color: Color3, Accent: Color3, Size: Vector3 },
+	Element: string?, -- afinidade elemental base (Config/Elements)
 	Tastes: { Love: string, Like: string, Dislike: string }, -- tipos de Config.Food (GDD §4)
 }
 
@@ -19,12 +20,15 @@ local function def(id: string, biome: string, rarity: string, shape: Shape, colo
 	return { Id = id, Biome = biome, Rarity = rarity, Visual = { Shape = shape, Color = color, Accent = accent, Size = size }, Tastes = { Love = "Veg", Like = "Sweet", Dislike = "Meat" } }
 end
 
+-- Raridades da Floresta revistas pelo dono em 19/12/2026 (um degrau abaixo; Runebark segue Lendário, é o chefe).
 local list: { SpeciesDef } = {
 	def("Mossy", "Forest", "Common", "Ball", rgb(120, 205, 90), rgb(70, 140, 50), Vector3.new(3, 2.4, 3)),
-	def("Shroom", "Forest", "Uncommon", "Cylinder", rgb(235, 80, 70), rgb(250, 240, 220), Vector3.new(2.6, 3, 2.6)),
-	def("Bark", "Forest", "Rare", "Block", rgb(140, 100, 60), rgb(230, 200, 120), Vector3.new(2.8, 3.4, 1.6)),
-	def("Grumble", "Forest", "Epic", "Block", rgb(115, 125, 115), rgb(90, 175, 80), Vector3.new(4, 4.4, 3.2)),
-	def("Sylvar", "Forest", "Legendary", "Ball", rgb(170, 255, 205), rgb(255, 255, 255), Vector3.new(3.2, 3.6, 3.2)),
+	def("Shroom", "Forest", "Common", "Cylinder", rgb(235, 80, 70), rgb(250, 240, 220), Vector3.new(2.6, 3, 2.6)),
+	def("Bark", "Forest", "Uncommon", "Block", rgb(140, 100, 60), rgb(230, 200, 120), Vector3.new(2.8, 3.4, 1.6)),
+	def("Grumble", "Forest", "Rare", "Block", rgb(115, 125, 115), rgb(90, 175, 80), Vector3.new(4, 4.4, 3.2)),
+	def("Bloomback", "Forest", "Rare", "Ball", rgb(208, 83, 216), rgb(168, 212, 72), Vector3.new(3.27, 3, 3.66)),
+	def("Runebark", "Forest", "Legendary", "Block", rgb(103, 62, 35), rgb(168, 240, 68), Vector3.new(6, 4.5, 5)),
+	def("Sylvar", "Forest", "Epic", "Ball", rgb(170, 255, 205), rgb(255, 255, 255), Vector3.new(3.2, 3.6, 3.2)),
 
 	def("Prickle", "Desert", "Common", "Cylinder", rgb(80, 160, 90), rgb(240, 120, 160), Vector3.new(2.2, 3.4, 2.2)),
 	def("Sandbit", "Desert", "Uncommon", "Block", rgb(220, 190, 130), rgb(180, 140, 90), Vector3.new(2.6, 2.2, 2.6)),
@@ -44,6 +48,7 @@ local list: { SpeciesDef } = {
 -- Gosto por espécie: favorito, normal, não gosta (GDD §4). PROVISÓRIO.
 local tastes: { [string]: { string } } = {
 	Mossy = { "Veg", "Sweet", "Meat" },
+	Bloomback = { "Sweet", "Veg", "Meat" },
 	Shroom = { "Sweet", "Veg", "Meat" },
 	Bark = { "Veg", "Meat", "Sweet" },
 	Grumble = { "Meat", "Veg", "Sweet" },
@@ -61,8 +66,19 @@ local tastes: { [string]: { string } } = {
 	Void = { "Sweet", "Meat", "Veg" },
 }
 
+-- Afinidade elemental base (Config/Elements; decisão do dono, 19/12/2026). Elemento raro (Arcano,
+-- Vazio, Astral) só a partir de Épico. Fora do MVP: PROVISÓRIO.
+local elements: { [string]: string } = {
+	Mossy = "Sylvan", Shroom = "Sylvan", Bark = "Sylvan", Sylvar = "Sylvan", Runebark = "Sylvan",
+	Grumble = "Titanic", Void = "Void",
+	Bloomback = "Sylvan",
+	Prickle = "Sylvan", Sandbit = "Titanic", Djinn = "Igneous", Quartz = "Arcane", Scarab = "Astral",
+	Ember = "Igneous", Magmo = "Igneous", Phantom = "Abyssal", Oculus = "Arcane", Ignis = "Igneous",
+}
+
 local ById: { [string]: SpeciesDef } = {}
 for _, s in list do
+	s.Element = elements[s.Id] or "Sylvan"
 	local t = tastes[s.Id] or { "Veg", "Sweet", "Meat" }
 	s.Tastes = { Love = t[1], Like = t[2], Dislike = t[3] }
 	ById[s.Id] = s

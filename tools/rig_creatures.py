@@ -5,13 +5,19 @@ import json
 import numpy as np
 
 PIVOTS = {
+    "Bloomback": dict(Crown=(0,.41,-.29), Quills=(0,.38,.045), Foot=(.205,.2,-.17), Rear=(.205,.2,.11)),
+    "Runebark": dict(Crown=(0,.61,-.15), Arm=(.29,.44,-.16), Rear=(.25,.33,.27)),
     "Shroom": dict(Crown=(0,.49,0), Arm=(.205,.32,-.04), Foot=(.14,.17,-.04)),
     "Mossy": dict(Crown=(0,.69,0), Foot=(.26,.16,-.23), Rear=(.26,.16,.23)),
     "Grumble": dict(Crown=(0,.54,0), Arm=(.255,.63,0), Foot=(.13,.32,0)),
     "Bark": dict(Crown=(0,.59,0), Foot=(.155,.24,-.21), Rear=(.155,.24,.21)),
     "Sylvar": dict(Crown=(0,.48,-.19), Foot=(.09,.31,-.25), Rear=(.09,.31,.09), Tail=(0,.36,.19)),
-    # Void voador: lua crescente no topo (Crown) e duas asinhas laterais; sem pés.
-    "Void": dict(Crown=(0,.72,-.1), Wing=(.29,.355,-.05)),
+    # Amethyst Moon Guardian: lua, mangas do manto e cauda espectral.
+    "Void": dict(Crown=(0,.8,0), Sleeve=(.24,.42,0), Tail=(0,.28,0)),
+    # Evoluções (Config/Evolution): "<Espécie>_<Estágio>".
+    "Mossy_Jovem": dict(Crown=(0,.62,-.1), Foot=(.22,.15,-.27), Rear=(.22,.15,.2), Tail=(0,.32,.36)),
+    # Leafwarden (Mossy Adulto): cabeça na frente, 4 patas grossas e a copa de árvore nas costas (osso Tail).
+    "Mossy_Adulto": dict(Crown=(0,.5,-.22), Foot=(.25,.22,-.34), Rear=(.25,.22,.25), Tail=(0,.58,.22)),
 }
 
 
@@ -24,6 +30,20 @@ def influence(name, point):
     x, y, z = point
     side = "R" if x > 0 else "L"
     x = abs(x)
+    if name == "Bloomback":
+        # Paws flank the belly. Keep the muzzle and the flower cap on separate bones.
+        if y < .255 and x > .09 and -.32 < z < .24:
+            foot = ramp(.09,.17,x) * (1-ramp(.09,.255,y))
+            return ("Foot" if z < -.03 else "Rear")+side, foot
+        if z < -.23 and x < .3 and y < .69:
+            return "Crown", ramp(.23,.34,-z)*ramp(.21,.34,y)*(1-ramp(.54,.69,y))*(1-ramp(.205,.3,x))
+        return "Quills", ramp(.28,.56,y)*(1-ramp(.16,.34,-z))
+    if name == "Runebark":
+        if y < .49 and z > .095:
+            return "Rear"+side, (1-ramp(.17,.44,y))*ramp(.095,.21,z)
+        if y < .52 and x > .11:
+            return "Arm"+side, (1-ramp(.23,.52,y))*ramp(.11,.22,x)*(1-ramp(-.04,.12,z))
+        return "Crown", ramp(.48,.76,y)*(1-ramp(.04,.31,z))
     if name == "Grumble":
         if y < .34 and x < .218+.09*(1-ramp(.07,.18,y)):
             return "Foot"+side, 1-ramp(.16,.34,y)
@@ -41,10 +61,24 @@ def influence(name, point):
         if y < .25:
             return ("Foot" if z < 0 else "Rear")+side, 1-ramp(.08,.25,y)
         return "Crown", ramp(.55,.73,y)
+    if name == "Mossy_Adulto":
+        if y < .27 and x > .1:
+            return ("Foot" if z < -.05 else "Rear")+side, 1-ramp(.13,.27,y)
+        if z > .02 and y > .55:
+            return "Tail", ramp(.55,.72,y)*ramp(.02,.14,z)
+        return "Crown", ramp(.14,.26,-z)*ramp(.28,.4,y)
+    if name == "Mossy_Jovem":
+        if z > .33 and y > .2:
+            return "Tail", ramp(.33,.43,z)
+        if y < .2 and x > .08:
+            return ("Foot" if z < -.03 else "Rear")+side, 1-ramp(.08,.2,y)
+        return "Crown", ramp(.66,.8,y)
     if name == "Void":
-        if x > .28 and .1 < y < .52:
-            return "Wing"+side, ramp(.28,.36,x)
-        return "Crown", ramp(.68,.76,y)*(1-ramp(.27,.32,x))
+        if x > .19 and y < .47:
+            return "Sleeve"+side, ramp(.19,.31,x)*(1-ramp(.34,.47,y))
+        if y < .29:
+            return "Tail", 1-ramp(.14,.29,y)
+        return "Crown", ramp(.77,.815,y)
     if name == "Shroom":
         if x > .205 and y < .39:
             return "Arm"+side, ramp(.205,.28,x)*(1-ramp(.29,.39,y))

@@ -11,22 +11,23 @@ local TeamService = require(script.Parent.TeamService)
 
 local Cfg = Config.Combat
 
-type SkillDef = { Id: string, Slot: number, Kind: string, Damage: number, Cooldown: number, Heal: number?, Shield: number?, Hits: number? }
+type SkillDef = { Id: string, Slot: number, Kind: string, Damage: number, Cooldown: number, Heal: number?, Shield: number?, Hits: number?, Travel: number?, Interval: number? }
 
 export type CastContext = {
 	Player: Player,
 	CreatureId: string,
 	Record: any, -- registro da criatura no perfil
-	HitWild: (amount: number) -> number, -- aplica dano no alvo da luta; retorna o dano aplicado
 	GrantShield: (seconds: number) -> (),
 	Rng: Random,
+	ForceCrit: boolean?, -- alvo marcado (Marca do Caçador): este poder sai crítico
 }
 
 export type CastResult = { Damage: number, Crit: boolean, Healed: number, Shield: number? }
 
 type Effect = (ctx: CastContext, skill: SkillDef, result: CastResult) -> ()
 
--- Ordem fixa de aplicação (dano antes de cura/escudo).
+-- Ordem fixa de aplicação (dano antes de cura/escudo). Efeitos por contato (veneno, lentidão, raiz,
+-- dreno, cura do time, detonar) dependem do alvo da luta e ficam no CombatService.
 local EFFECTS: { { Field: string, Apply: Effect } } = {
 	{
 		Field = "Damage",
@@ -34,9 +35,10 @@ local EFFECTS: { { Field: string, Apply: Effect } } = {
 			if skill.Damage <= 0 then
 				return
 			end
-			result.Crit = ctx.Rng:NextNumber() < Cfg.CritChance
+			result.Crit = ctx.ForceCrit == true or ctx.Rng:NextNumber() < Cfg.CritChance
 			local amount = Formulas.creaturePower(ctx.Record) * skill.Damage * (if result.Crit then Cfg.CritMultiplier else 1)
-			result.Damage = ctx.HitWild(amount)
+			-- Um crítico por conjuração. CombatService aplica cada parcela no contato.
+			result.Damage = amount
 		end,
 	},
 	{

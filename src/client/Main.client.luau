@@ -16,20 +16,32 @@ local ORDER = {
 	"SettingsController",
 	"MovementController",
 	"CameraController",
+	"DodgeController",
+	"TamerController",
 	"NotifyController",
 	"ForageController",
 	"WorldFxController",
+	"AmbienceController",
 	"BiomeGateController",
 	"InventoryController",
 	"ShopController",
 	"HudController",
+	"MountController",
+	"TalentController",
 	"PromptController",
 	"CaptureController",
 	"BattleController",
-	"TauntController",
+	"TrainingController",
 	"PortalController",
+	"GrimoireController",
+	"BestiaryController",
+	"DialogueController",
 	"NpcController",
 	"EggController",
+	"HospitalController",
+	"LabController",
+	"FusionController",
+	"EvolutionController",
 	"TutorialController",
 }
 
@@ -67,7 +79,7 @@ local function showGameplay()
 			break
 		end
 	end
-	for _, name in {"HUD", "Battle", "Movement", "Taunt", "ArcaneSight", "TamePrompt", "DefeatPrompt"} do
+	for _, name in {"HUD", "Battle", "Movement", "ArcaneSight", "TamePrompt"} do
 		local layer = playerGui:FindFirstChild(name)
 		if layer and layer:IsA("ScreenGui") then layer.Enabled = show end
 	end

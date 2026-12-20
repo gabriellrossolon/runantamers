@@ -1,0 +1,845 @@
+{
+ "icons": {
+  "Coin": {
+   "Sheet": 1,
+   "Offset": [
+    0,
+    0
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Gear": {
+   "Sheet": 1,
+   "Offset": [
+    256,
+    0
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Close": {
+   "Sheet": 1,
+   "Offset": [
+    512,
+    0
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Check": {
+   "Sheet": 1,
+   "Offset": [
+    768,
+    0
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Plus": {
+   "Sheet": 1,
+   "Offset": [
+    0,
+    256
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Lock": {
+   "Sheet": 1,
+   "Offset": [
+    256,
+    256
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Unlock": {
+   "Sheet": 1,
+   "Offset": [
+    512,
+    256
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Heart": {
+   "Sheet": 1,
+   "Offset": [
+    768,
+    256
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Power": {
+   "Sheet": 1,
+   "Offset": [
+    0,
+    512
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Up": {
+   "Sheet": 1,
+   "Offset": [
+    256,
+    512
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Down": {
+   "Sheet": 1,
+   "Offset": [
+    512,
+    512
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "XpStar": {
+   "Sheet": 1,
+   "Offset": [
+    768,
+    512
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Barn": {
+   "Sheet": 1,
+   "Offset": [
+    0,
+    768
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Bag": {
+   "Sheet": 1,
+   "Offset": [
+    256,
+    768
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Trophy": {
+   "Sheet": 1,
+   "Offset": [
+    512,
+    768
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Book": {
+   "Sheet": 1,
+   "Offset": [
+    768,
+    768
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Spell": {
+   "Sheet": 2,
+   "Offset": [
+    0,
+    0
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Dodge": {
+   "Sheet": 2,
+   "Offset": [
+    256,
+    0
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Shield": {
+   "Sheet": 2,
+   "Offset": [
+    512,
+    0
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Crown": {
+   "Sheet": 2,
+   "Offset": [
+    768,
+    0
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Hourglass": {
+   "Sheet": 2,
+   "Offset": [
+    0,
+    256
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Sparkle": {
+   "Sheet": 2,
+   "Offset": [
+    256,
+    256
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Paw": {
+   "Sheet": 2,
+   "Offset": [
+    512,
+    256
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Sign": {
+   "Sheet": 2,
+   "Offset": [
+    768,
+    256
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "RarityCommon": {
+   "Sheet": 2,
+   "Offset": [
+    0,
+    512
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "RarityUncommon": {
+   "Sheet": 2,
+   "Offset": [
+    256,
+    512
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "RarityRare": {
+   "Sheet": 2,
+   "Offset": [
+    512,
+    512
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "RarityEpic": {
+   "Sheet": 2,
+   "Offset": [
+    768,
+    512
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "RarityLegendary": {
+   "Sheet": 2,
+   "Offset": [
+    0,
+    768
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "RaritySecret": {
+   "Sheet": 2,
+   "Offset": [
+    256,
+    768
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Medal": {
+   "Sheet": 2,
+   "Offset": [
+    512,
+    768
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Bubble": {
+   "Sheet": 2,
+   "Offset": [
+    768,
+    768
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "StarFrame": {
+   "Sheet": 3,
+   "Offset": [
+    0,
+    0
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "BranchTamer": {
+   "Sheet": 3,
+   "Offset": [
+    256,
+    0
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Vigor": {
+   "Sheet": 3,
+   "Offset": [
+    512,
+    0
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Breath": {
+   "Sheet": 3,
+   "Offset": [
+    768,
+    0
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Pockets": {
+   "Sheet": 3,
+   "Offset": [
+    0,
+    256
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Study": {
+   "Sheet": 3,
+   "Offset": [
+    256,
+    256
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Stone": {
+   "Sheet": 3,
+   "Offset": [
+    512,
+    256
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "BranchTeam": {
+   "Sheet": 3,
+   "Offset": [
+    768,
+    256
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Claws": {
+   "Sheet": 3,
+   "Offset": [
+    0,
+    512
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Hide": {
+   "Sheet": 3,
+   "Offset": [
+    256,
+    512
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Instinct": {
+   "Sheet": 3,
+   "Offset": [
+    512,
+    512
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Rest": {
+   "Sheet": 3,
+   "Offset": [
+    768,
+    512
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Focus": {
+   "Sheet": 3,
+   "Offset": [
+    0,
+    768
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "BranchArcane": {
+   "Sheet": 3,
+   "Offset": [
+    256,
+    768
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Sharp": {
+   "Sheet": 3,
+   "Offset": [
+    512,
+    768
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Overload": {
+   "Sheet": 3,
+   "Offset": [
+    768,
+    768
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Mercy": {
+   "Sheet": 4,
+   "Offset": [
+    0,
+    0
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Food_Veg1": {
+   "Sheet": 4,
+   "Offset": [
+    256,
+    0
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Food_Veg2": {
+   "Sheet": 4,
+   "Offset": [
+    512,
+    0
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Food_Veg3": {
+   "Sheet": 4,
+   "Offset": [
+    768,
+    0
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Food_Veg4": {
+   "Sheet": 4,
+   "Offset": [
+    0,
+    256
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Food_Meat1": {
+   "Sheet": 4,
+   "Offset": [
+    256,
+    256
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Food_Meat2": {
+   "Sheet": 4,
+   "Offset": [
+    512,
+    256
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Food_Meat3": {
+   "Sheet": 4,
+   "Offset": [
+    768,
+    256
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Food_Meat4": {
+   "Sheet": 4,
+   "Offset": [
+    0,
+    512
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Food_Sweet1": {
+   "Sheet": 4,
+   "Offset": [
+    256,
+    512
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Food_Sweet2": {
+   "Sheet": 4,
+   "Offset": [
+    512,
+    512
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Food_Sweet3": {
+   "Sheet": 4,
+   "Offset": [
+    768,
+    512
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  },
+  "Food_Sweet4": {
+   "Sheet": 4,
+   "Offset": [
+    0,
+    768
+   ],
+   "Size": [
+    256,
+    256
+   ]
+  }
+ },
+ "frames": {
+  "ButtonGreen": {
+   "Size": [
+    667,
+    224
+   ],
+   "Slice": [
+    83,
+    83,
+    584,
+    141
+   ]
+  },
+  "ButtonRed": {
+   "Size": [
+    668,
+    223
+   ],
+   "Slice": [
+    83,
+    83,
+    585,
+    140
+   ]
+  },
+  "ButtonGold": {
+   "Size": [
+    668,
+    223
+   ],
+   "Slice": [
+    82,
+    82,
+    586,
+    141
+   ]
+  },
+  "ButtonBlue": {
+   "Size": [
+    668,
+    223
+   ],
+   "Slice": [
+    88,
+    88,
+    580,
+    135
+   ]
+  },
+  "ButtonPurple": {
+   "Size": [
+    669,
+    224
+   ],
+   "Slice": [
+    84,
+    84,
+    585,
+    140
+   ]
+  },
+  "ButtonGray": {
+   "Size": [
+    667,
+    224
+   ],
+   "Slice": [
+    90,
+    90,
+    577,
+    134
+   ]
+  },
+  "BarFrame": {
+   "Size": [
+    1024,
+    90
+   ],
+   "Slice": [
+    47,
+    43,
+    977,
+    47
+   ]
+  },
+  "BarFill": {
+   "Size": [
+    1024,
+    56
+   ],
+   "Slice": [
+    28,
+    26,
+    996,
+    30
+   ]
+  },
+  "Panel": {
+   "Size": [
+    1024,
+    307
+   ],
+   "Slice": [
+    66,
+    66,
+    958,
+    241
+   ]
+  },
+  "Header": {
+   "Size": [
+    862,
+    197
+   ],
+   "Slice": [
+    81,
+    81,
+    781,
+    116
+   ]
+  },
+  "Card": {
+   "Size": [
+    501,
+    484
+   ],
+   "Slice": [
+    90,
+    90,
+    411,
+    394
+   ]
+  },
+  "Slot": {
+   "Size": [
+    299,
+    305
+   ],
+   "Slice": [
+    147,
+    150,
+    152,
+    155
+   ]
+  },
+  "Pill": {
+   "Size": [
+    435,
+    137
+   ],
+   "Slice": [
+    66,
+    66,
+    369,
+    71
+   ]
+  },
+  "Ribbon": {
+   "Size": [
+    722,
+    257
+   ],
+   "Slice": [
+    213,
+    126,
+    509,
+    131
+   ]
+  }
+ }
+}

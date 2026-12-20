@@ -24,6 +24,7 @@ local localPlayer = Players.LocalPlayer
 
 local wantSprint = false
 local sprinting = false
+local sprintMounted = false
 local humanoid: Humanoid? = nil
 local dust: ParticleEmitter? = nil
 local touchButton: TextButton
@@ -73,16 +74,34 @@ local function spawnSpeedLine()
 	t:Play()
 end
 
+local function mounted(): boolean
+	return localPlayer:GetAttribute("Mounted") == true
+end
+
+-- Velocidade conforme o estado: a pé (andar/correr) ou no Disco Rúnico (deslizar/turbo).
+local function speedFor(on: boolean): number
+	if mounted() then
+		return if on then Config.Mount.BoostSpeed else Config.Mount.Speed
+	end
+	return if on then Move.SprintSpeed * (1 + (localPlayer:GetAttribute("TalentSprint") or 0)) else Move.WalkSpeed
+end
+
 local function setSprinting(on: boolean)
-	if on == sprinting then
+	local riding = mounted()
+	if on == sprinting and riding == sprintMounted then
 		return
 	end
+	local started = on and not sprinting
+	sprintMounted = riding
 	sprinting = on
 	if humanoid then
-		humanoid.WalkSpeed = if on then Move.SprintSpeed else Move.WalkSpeed
+		humanoid.WalkSpeed = speedFor(on)
 	end
-	Juice.fovOffset("Sprint", if on then Move.SprintFovOffset else nil)
-	if on then
+	Juice.fovOffset("Sprint", if not on then nil elseif riding then Config.Mount.BoostFovOffset else Move.SprintFovOffset)
+	if on and riding then
+		Audio.play("DodgeWhoosh", { pitch = 0.9, volume = 0.6 })
+		Juice.fovPunch(4, 0.3)
+	elseif started then
 		Audio.play("Sprint")
 		Juice.fovPunch(3, 0.25)
 		local root = humanoid and humanoid.RootPart
@@ -91,7 +110,7 @@ local function setSprinting(on: boolean)
 		end
 	end
 	if dust then
-		dust.Enabled = on
+		dust.Enabled = on and not riding
 	end
 end
 
@@ -152,8 +171,11 @@ function MovementController.Init()
 	Build.corner(UDim.new(1, 0)).Parent = touchButton
 	local function refreshTouch()
 		touchButton.Visible = isTouch()
-		local portrait = gui.AbsoluteSize.X<540 and Players.LocalPlayer:GetAttribute("BattleTarget")~=nil
-		touchButton.Position = if portrait then UDim2.new(1,-16,1,-260) else UDim2.new(1,-119,1,-132)
+		local size = gui.AbsoluteSize
+		local stacked = size.X < 540 and size.Y >= 510
+		touchButton.Position = if stacked then UDim2.new(.5,26,1,-34)
+			elseif localPlayer:GetAttribute("BattleTarget") then UDim2.new(0,76,1,-122)
+			else UDim2.new(1,-24,1,-122)
 	end
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refreshTouch)
 	Players.LocalPlayer:GetAttributeChangedSignal("BattleTarget"):Connect(refreshTouch)
@@ -184,6 +206,10 @@ function MovementController.Init()
 			return
 		end
 		setSprinting(wantSprint and moving(h))
+		local speed = speedFor(sprinting)
+		if h.WalkSpeed ~= speed then
+			h.WalkSpeed = speed
+		end
 		if sprinting then
 			lineTimer -= dt
 			if lineTimer <= 0 then

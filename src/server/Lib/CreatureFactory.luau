@@ -6,11 +6,11 @@ local CreatureVisual = require(game:GetService("ReplicatedStorage").Shared.Creat
 
 local CreatureFactory = {}
 
-function CreatureFactory.build(speciesId: string, mutationId: string, sizeId: string): Model
-	local model = CreatureVisual.model(speciesId)
+function CreatureFactory.build(speciesId: string, variant: string?, sizeId: string, stage: number?): Model
+	local model = CreatureVisual.model(speciesId, stage)
 	model.Name = speciesId
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-	CreatureVisual.applyVariants(model, speciesId, mutationId, sizeId, true)
+	CreatureVisual.applyVariants(model, speciesId, variant, sizeId, true)
 	return model
 end
 

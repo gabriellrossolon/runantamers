@@ -105,6 +105,10 @@ local function sellCreature(player: Player, rawId: unknown)
 	if not data or not rec or not id then
 		return
 	end
+	if rec.Favorite then
+		SyncService.notify(player, "n.favLocked", nil, "error") -- favorito não vende (tire a estrela antes)
+		return
+	end
 	if rec.Protected or table.find(data.Equipped, id) then
 		SyncService.notify(player, "n.cantSell", nil, "error")
 		return

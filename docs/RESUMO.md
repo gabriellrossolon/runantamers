@@ -2,11 +2,11 @@
 
 > Documento do dono (recebido em 17/12/2026). Resumo do jogo voltado ao jogador (tom de apresentação). Texto original abaixo, sem alterações de conteúdo.
 
-# Catch & Evolve!
+# Runan Tamers
 
 ## Capture, batalhe, evolua e descubra novos mundos!
 
-Catch & Evolve! é um RPG multiplayer de aventura e coleção de criaturas desenvolvido para o Roblox, inspirado em Palworld.
+Runan Tamers é um RPG multiplayer de aventura e coleção de criaturas desenvolvido para o Roblox, inspirado em Palworld.
 
 Em um universo repleto de criaturas mágicas, você assume o papel de um Domador e parte em uma jornada para construir uma equipe poderosa, descobrir novas espécies e conquistar companheiros cada vez mais fortes.
 
@@ -134,4 +134,4 @@ Essas expansões fazem parte dos planos futuros do jogo e não estarão necessar
 
 Construa sua coleção, descubra criaturas extraordinárias e transforme pequenos companheiros em poderosos aliados.
 
-**Catch & Evolve!**
+**Runan Tamers**

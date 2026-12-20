@@ -2,7 +2,7 @@
 
 > Documento do dono (recebido em 17/12/2026). Texto original abaixo, sem alterações de conteúdo. Os valores provisórios em uso ficam em `src/shared/Config` (marcados PROVISÓRIO).
 
-# Catch & Evolve! — Balanceamento
+# Runan Tamers — Balanceamento
 
 O balanceamento será definido posteriormente, considerando os sistemas e valores já implementados no jogo.
 

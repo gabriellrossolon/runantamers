@@ -13,13 +13,41 @@ end
 
 local Commands = {}
 
--- Combate
-function Commands.attack(spawnId: string) -- provocar um monstro (abre a luta)
-	send("BattleTaunt", spawnId)
+function Commands.grimoire(id: string, slot: number)
+	send("Grimoire",id,slot)
 end
 
+function Commands.special(slot:number, dir:Vector3?)
+	send("Special",slot,dir)
+end
+
+-- Fusão (Santuário): a principal ganha +1★ consumindo as duas auxiliares.
+function Commands.fuse(mainId: string, auxA: string, auxB: string)
+	send("Fuse", mainId, auxA, auxB)
+end
+
+-- Montaria: conjurar (true) ou dispensar (false) o Disco Rúnico.
+function Commands.mount(want: boolean)
+	send("Mount", want)
+end
+
+-- Combate
 function Commands.castSkill(slot: number)
 	send("BattleSkill", slot)
+end
+
+-- Soltou o botão de um raio da criatura: corta a canalização.
+function Commands.releaseSkill()
+	send("BattleSkill", "Release")
+end
+
+function Commands.channelSpell(active: boolean, finishing:boolean?)
+	send("BattleSpell", if not active then "Cancel" elseif finishing then "Finish" else "Begin")
+end
+
+-- Tecla F com o selvagem atordoado: executa na hora (o servidor valida).
+function Commands.execute()
+	send("Execute")
 end
 
 function Commands.castSpell(direction: Vector3)
@@ -28,6 +56,15 @@ end
 
 function Commands.switchCreature(teamIndex: number)
 	send("BattleSwap", teamIndex)
+end
+
+-- Boneco de treino: elemento do meu boneco (nil = sem elemento) e encerrar a luta com ele.
+function Commands.setDummyElement(elementId: string?)
+	send("DummyElement", elementId or "None")
+end
+
+function Commands.stopDummy()
+	send("DummyStop")
 end
 
 -- Domesticação
@@ -46,6 +83,18 @@ end
 -- Equipe e economia
 function Commands.equip(creatureId: string)
 	send("Equip", creatureId)
+end
+
+function Commands.favorite(creatureId: string, on: boolean)
+	send("Favorite", creatureId, on)
+end
+
+function Commands.setTeam(ids: { string })
+	send("SetTeam", ids)
+end
+
+function Commands.teamPreset(action: string, index: number)
+	send("TeamPreset", action, index)
 end
 
 function Commands.unequip(creatureId: string)
@@ -69,9 +118,32 @@ function Commands.portalCovered(token: any)
 	send("PortalCovered", token)
 end
 
+function Commands.portalReady(token: number, success: boolean)
+	send("PortalReady", token, success)
+end
+
+-- Esquiva do Domador
+function Commands.dodge()
+	send("Dodge")
+end
+
 -- Ovo inicial
 function Commands.hatchEgg()
 	send("HatchEgg")
+end
+
+function Commands.takeEgg()
+	send("TakeEgg")
+end
+
+-- Hospital: tratar o time na cápsula (servidor valida tudo)
+function Commands.heal(pod: Instance)
+	send("Heal", pod)
+end
+
+-- Gacha de fusão no Laboratório (servidor valida e sorteia).
+function Commands.labFuse(a: string, b: string)
+	send("LabFuse", a, b)
 end
 
 function Commands.requestState()
@@ -80,6 +152,19 @@ end
 
 function Commands.devReset()
 	send("DevReset")
+end
+
+-- Só Studio: atalhos de teste (ver DevService). Ex.: Commands.devGrant({ Creature = { Species = "Mossy", Variant = "Abyssal" } })
+function Commands.learnTalent(nodeId: string)
+	send("LearnTalent", nodeId)
+end
+
+function Commands.resetTalents()
+	send("ResetTalents")
+end
+
+function Commands.devGrant(args: { [string]: any })
+	send("DevGrant", args)
 end
 
 return Commands

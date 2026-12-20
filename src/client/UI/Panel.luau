@@ -12,6 +12,7 @@ local Signal = require(Shared.Util.Signal)
 local Theme = require(script.Parent.Theme)
 local Build = require(script.Parent.Build)
 local Audio = require(script.Parent.Parent.Lib.Audio)
+local Art = require(script.Parent.Art)
 
 export type Panel = {
 	Name: string,
@@ -51,36 +52,25 @@ function PanelLib.new(name: string, titleKey: string, size: Vector2): Panel
 		BackgroundTransparency = 1,
 		Parent = gui,
 	}, {
-		Build.corner(Theme.Corner),
 		Build.new("UISizeConstraint", { MaxSize = Vector2.new(size.X, size.Y) }),
 	})
-	-- UIGradient direto no CanvasGroup tinge TODO o conteúdo; o fundo com gradiente fica num frame filho.
-	Build.new("Frame", {
-		Name = "Bg",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color3.new(1, 1, 1),
-		ZIndex = 0,
-		Parent = root,
-	}, {
-		Build.corner(Theme.Corner),
-		Build.gradient(Theme.BgLight, Theme.Bg),
-	})
-	-- Borda dourada fora do CanvasGroup não recorta; usamos um frame irmão de moldura.
-	Build.new("UIStroke", { Color = Theme.Stroke, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = root })
+	-- Moldura da janela (Config.UiArt "Panel", 9-slice): aro dourado facetado e miolo azul-noite.
+	Art.frame("Panel", { Name = "Bg", ZIndex = 0, Parent = root }, 0.42)
 	-- Responsivo: em telas estreitas o painel ocupa quase toda a largura.
 	root.Size = UDim2.new(0.94, 0, 0.82, 0)
 
 	local header = Build.new("Frame", {
 		Name = "Header",
-		Size = UDim2.new(1, 0, 0, 58),
-		BackgroundColor3 = Theme.BgDark,
-		BackgroundTransparency = 0.2,
+		Position = UDim2.fromOffset(10, 10),
+		Size = UDim2.new(1, -20, 0, 58),
+		BackgroundTransparency = 1,
 		Parent = root,
 	})
+	Art.frame("Header", { Name = "Plate", ZIndex = 0, Parent = header }, 0.36)
 	local title = Build.text({
 		Name = "Title",
-		Size = UDim2.new(1, -140, 1, -14),
-		Position = UDim2.fromOffset(20, 7),
+		Size = UDim2.new(1, -150, 1, -16),
+		Position = UDim2.fromOffset(34, 8),
 		Text = Locale.t(titleKey),
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextColor3 = Theme.Gold,
@@ -89,8 +79,8 @@ function PanelLib.new(name: string, titleKey: string, size: Vector2): Panel
 	})
 	local body = Build.new("Frame", {
 		Name = "Body",
-		Position = UDim2.fromOffset(0, 58),
-		Size = UDim2.new(1, 0, 1, -58),
+		Position = UDim2.fromOffset(10, 68),
+		Size = UDim2.new(1, -20, 1, -78),
 		BackgroundTransparency = 1,
 		Parent = root,
 	}, { Build.padding(14) })
@@ -106,13 +96,11 @@ function PanelLib.new(name: string, titleKey: string, size: Vector2): Panel
 		Closed = Signal.new(),
 	}, Panel) :: any
 
-	Build.button({
+	Build.iconButton("Close", {
 		Name = "Close",
-		Text = "X",
-		Color = Theme.Bad,
-		Size = UDim2.fromOffset(44, 44),
+		Size = UDim2.fromOffset(46, 46),
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -10, 0.5, 0),
+		Position = UDim2.new(1, -8, 0.5, 0),
 		Parent = header,
 		Silent = true,
 	}, function()

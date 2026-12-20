@@ -15,5 +15,8 @@ return {
 	ZoneMargin = 0.06, -- distância mínima da zona às bordas da barra
 	-- Anúncio para o servidor inteiro (aviso + raio de luz) ao capturar algo raro.
 	AnnounceMinRarity = 4, -- índice da raridade (4 = Épico)
-	AnnounceMutations = true, -- qualquer mutação diferente de Normal também anuncia
+	AnnounceVariants = true, -- qualquer variante elemental também anuncia
+	-- Animação de domar no mundo (pedido do dono, 19/12/2026): o modelo fica este tempo para os
+	-- clientes mostrarem os pulinhos e a bolinha de luz voando até o Domador. Só visual.
+	TameDuration = 1.6,
 }

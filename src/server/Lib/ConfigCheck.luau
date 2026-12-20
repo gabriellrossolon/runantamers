@@ -45,7 +45,7 @@ function ConfigCheck.run(): { string }
 	for id in Config.Food.Starter do
 		check(Config.Food.ById[id] ~= nil, `comida inicial {id} inexistente`)
 	end
-	check(Config.Variants.MutationById.Normal ~= nil and Config.Variants.SizeById.Normal ~= nil, "variantes Normal ausentes")
+	check(Config.Variants.SizeById.Normal ~= nil, "variantes Normal ausentes")
 	return problems
 end
 

@@ -7,12 +7,13 @@ local DataService = require(script.Parent.DataService)
 
 local SettingsService = {}
 
-local BOOL_KEYS = { Shake = true, Flash = true, Sfx = true, Music = true, MouseLook = true }
+-- TipTeam: já viu (ou recusou) o tutorial opcional de montar o time.
+local BOOL_KEYS = { Shake = true, Flash = true, Sfx = true, Music = true, MouseLook = true, TipTeam = true }
 
 function SettingsService.Start()
 	Remote.on("SetSetting", { capacity = 6, refill = 2 }, function(player, rawKey, rawValue)
 		local data = DataService.get(player)
-		local key = Guard.oneOf(rawKey, { "Language", "Shake", "Flash", "Sfx", "Music", "MouseLook" })
+		local key = Guard.oneOf(rawKey, { "Language", "Shake", "Flash", "Sfx", "Music", "MouseLook", "TipTeam" })
 		if not data or not key then
 			return
 		end

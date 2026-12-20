@@ -14,7 +14,7 @@ export type Logger = {
 local Log = {}
 
 function Log.new(name: string): Logger
-	local prefix = `[SparkTamers:{SIDE}:{name}]`
+	local prefix = `[RunanTamers:{SIDE}:{name}]`
 	return {
 		info = function(_, ...)
 			print(prefix, ...)
