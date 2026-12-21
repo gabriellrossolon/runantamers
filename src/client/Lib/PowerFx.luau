@@ -901,23 +901,40 @@ local function worldFx(tr: Track, id: string): { Instance }
 			local angle = i*math.pi*.5
 			local a = Instance.new("Attachment")
 			a.Parent = body
-			a.WorldPosition = cf:PointToWorldSpace(Vector3.new(math.cos(angle)*size.X*.42,
-				if wet then h*.23 else -h*.14, math.sin(angle)*size.Z*.42))
+			local reach = if id=="Shock" then .61 else .51
+			a.WorldPosition = cf:PointToWorldSpace(Vector3.new(math.cos(angle)*size.X*reach,
+				if wet then h*.23 else h*.065, math.sin(angle)*size.Z*reach))
 			table.insert(out,a)
 			if id == "Burn" then
+				-- As labaredas maiores ficam nos flancos, sem cobrir o rosto.
+				if i%2==0 then
+					local fire = Instance.new("Fire")
+					fire.Color, fire.SecondaryColor = rgb(255,170,31), rgb(255,48,6)
+					fire.Size, fire.Heat = h*1.22, h*2.5
+					fire.Parent = a
+					if i==2 then
+						local light = Instance.new("PointLight")
+						light.Color, light.Range, light.Brightness = rgb(255,104,25), h*1.8, 1.45
+						light.Parent = a
+						TweenService:Create(light,TweenInfo.new(.16,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),{Brightness=.61}):Play()
+					end
+				end
 				local flame = emitter(a,"rbxasset://textures/particles/fire_main.dds",rgb(255,123,30))
 				flame.Color = ColorSequence.new(rgb(255,218,60),rgb(255,49,8))
 				flame.Rate, flame.Lifetime, flame.Speed = 12, range(.36,.61), range(h*.5,h)
 				flame.Rotation, flame.RotSpeed = range(-15,15), range(-20,20)
-				flame.Size = seq(h*.53,0)
+				flame.Size = seq(h*.89,0)
+				flame.LightEmission, flame.ZOffset = .46,.32
+				flame.Transparency = seq({key(0,.3),key(.27,.06),key(1,1)})
 				flame.Acceleration = up*5
 				local ash = emitter(a,Juice.PFX.sparkle,rgb(255,164,46))
 				ash.Rate, ash.Lifetime, ash.Speed = 5, range(.45,.9), range(h,h*1.7)
-				ash.Size, ash.SpreadAngle = seq(.32,0), Vector2.one*28
+				ash.Size, ash.SpreadAngle = seq(.48,0), Vector2.one*28
 			elseif wet then
 				local drop = emitter(a,Juice.PFX.bubble,rgb(114,217,255))
 				drop.Rate, drop.Lifetime, drop.Speed = 5, range(.34,.6), range(.3,1)
-				drop.Size, drop.Squash = seq(.34,.13), seq(-.54)
+				drop.Size, drop.Squash = seq(.46,.19), seq(-.63)
+				drop.LightEmission = .34
 				drop.Rotation, drop.RotSpeed = range(0), range(0)
 				drop.Acceleration = -up*h*5
 				drop.SpreadAngle = Vector2.one*75
@@ -928,6 +945,21 @@ local function worldFx(tr: Track, id: string): { Instance }
 			end
 		end
 		if wet then
+			local base, radius = tr.Base()
+			local ripple, decal = disc(base,math.clamp(radius*.79,1,6),Juice.PFX.ring,rgb(70,202,255),.21)
+			ripple.Name = "WetRipple"
+			table.insert(out,ripple)
+			TweenService:Create(decal,TweenInfo.new(1,Enum.EasingStyle.Sine,Enum.EasingDirection.Out,-1),{Transparency=1}):Play()
+			local rain = Instance.new("Model")
+			rain.Name = "Runoff"
+			for i=1,8 do
+				local bead = part(Enum.PartType.Ball,Vector3.one*.18,rgb(88,212,255))
+				bead.Transparency = 1
+				bead.Position = base
+				bead.Parent = rain
+			end
+			rain.Parent = Juice.folder()
+			table.insert(out,rain)
 			local sheen = Instance.new("Highlight")
 			sheen.Adornee = model
 			sheen.DepthMode = Enum.HighlightDepthMode.Occluded
@@ -978,32 +1010,9 @@ local function worldFx(tr: Track, id: string): { Instance }
 			table.insert(out, ring)
 		end
 	elseif id == "Root" then
-		local base, radius = tr.Base()
-		local vines = Instance.new("Model")
-		vines.Name = "RootVines"
-		local n = 6
-		local reach = math.max(1.5, radius * 0.75)
-		local tall = math.clamp(size.Y * 0.55, 2, 7)
-		for i = 1, n do
-			local angle = i * math.pi * 2 / n
-			local dir = Vector3.new(math.cos(angle), 0, math.sin(angle))
-			local foot = base + dir * (reach + 1.2)
-			local tip = base + dir * reach * 0.55 + up * tall
-			local length = (tip - foot).Magnitude
-			local vine = part(Enum.PartType.Cylinder, Vector3.new(0.1, 0.6, 0.6), rgb(96, 70, 40), Enum.Material.Wood)
-			vine.CFrame = CFrame.lookAt(foot, tip) * CFrame.Angles(0, math.rad(90), 0)
-			vine.Parent = vines
-			local leafy = part(Enum.PartType.Ball, Vector3.one * 0.7, ROOT, Enum.Material.SmoothPlastic)
-			leafy.Position = foot
-			leafy.Parent = vines
-			TweenService:Create(vine, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-				Size = Vector3.new(length, 0.6, 0.6),
-				CFrame = CFrame.lookAt(foot:Lerp(tip, 0.5), tip) * CFrame.Angles(0, math.rad(90), 0),
-			}):Play()
-			TweenService:Create(leafy, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Position = tip }):Play()
-		end
-		vines.Parent = Juice.folder()
-		table.insert(out, vines)
+		local base = tr.Base()
+		local radius = math.clamp(math.max(size.X,size.Z)*.5,1,7)
+		table.insert(out,Rx.vines(base,size.Y,radius,5,"Root"))
 	elseif id == "Mark" then
 		local gui = Instance.new("BillboardGui")
 		gui.Name = "MarkReticle"
@@ -1051,8 +1060,10 @@ local function dropFx(list: { Instance }, id: string)
 	for _, item in list do
 		if item:IsA("Attachment") then
 			for _, e in item:GetChildren() do
-				if e:IsA("ParticleEmitter") then
+				if e:IsA("ParticleEmitter") or e:IsA("Fire") then
 					e.Enabled = false
+				elseif e:IsA("PointLight") then
+					e:Destroy()
 				end
 			end
 			Debris:AddItem(item, 1.3)
@@ -1129,7 +1140,8 @@ function PowerFx.track(model: Model, base: () -> (Vector3, number))
 	gui.Enabled = false
 	gui.Adornee = body
 	if body then
-		gui.StudsOffsetWorldSpace = (model:GetPivot().Position + up * (model:GetExtentsSize().Y + 1.6)) - body.Position
+		local cf, size = model:GetBoundingBox()
+		gui.StudsOffsetWorldSpace = cf.Position + up * (size.Y*.5 + 1.6) - body.Position
 	end
 	local row = Instance.new("Frame")
 	row.BackgroundTransparency = 1
@@ -1182,12 +1194,40 @@ addStep(function(now)
 		if check then
 			refresh(tr)
 		end
+		local wet = tr.Fx.Wet
+		local ripple = wet and wet[5]
+		if ripple and ripple:IsA("BasePart") then
+			local base,radius = tr.Base()
+			local width = math.clamp(radius,1,6)*(.61+now%1)
+			ripple.Size = Vector3.new(.1,width,width)
+			ripple.Position = base+up*.12
+			local rain = wet and wet[6]
+			if rain then
+				for i,bead in rain:GetChildren() do
+					local source = wet and wet[(i-1)%4+1]
+					if source and source:IsA("Attachment") and bead:IsA("BasePart") then
+						local t = (now*1.46+i*.381966)%1
+						local origin = source.WorldPosition
+						local fall = math.max(0,origin.Y-base.Y-.13)
+						local w = math.clamp(radius*.054,.1,.26)
+						bead.Size = Vector3.new(w,w*(1.25+t*1.44),w)
+						bead.Position = origin-up*fall*t*t+Vector3.new(math.cos(i*4),0,math.sin(i*4))*w*1.6
+						bead.Transparency = .08+.92*(1-math.sin(t*math.pi))^3
+					end
+				end
+			end
+		end
 		local shock = tr.Fx.Shock
 		if shock and check and near(model:GetPivot().Position) then
-			local i = math.random(1,4)
-			local a, b = shock[i], shock[i%4+1]
-			if a and b and a:IsA("Attachment") and b:IsA("Attachment") then
-				Rx.arc(a.WorldPosition,b.WorldPosition+up*1.2,.11,rgb(236,104,255))
+			local start = math.random(1,4)
+			for offset=0,2,2 do
+				local i = (start+offset-1)%4+1
+				local a,b = shock[i],shock[i%4+1]
+				if a and b and a:IsA("Attachment") and b:IsA("Attachment") then
+					local tip = b.WorldPosition+up*math.random(7,17)*.1
+					Rx.arc(a.WorldPosition,tip,.16,rgb(236,104,255),.25)
+					Juice.burst(tip,rgb(251,160,255),3,"spark",.37)
+				end
 			end
 		end
 		local mark = tr.Fx.Mark

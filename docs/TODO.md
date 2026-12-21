@@ -14,6 +14,7 @@
 - [x] 6 espécies confirmadas: Mossy, Shroom, Bark, Grumble, Sylvar e Void.
 - [ ] Matriz de vantagens e fraquezas dos 7 elementos (definir depois, segundo o GDD).
 - [x] **Void** Amethyst Moon Guardian integrado. Asset 102580872095498 com lua, mangas e cauda animadas em `CreaturePose`.
+- [x] **Bloomback** (Meshy) instalado em 20/12/2026: asset 107555406614463 (`assets/creatures/rigged/Bloomback.glb`), em `Assets.RiggedCreatures.Bloomback`, Body 3,27 × 3 × 3,66, ossos Crown/Quills/patas. Antes o glb nunca tinha subido e o jogo usava o boneco procedural.
 - [x] Nome confirmado: **Runan Tamers** (dono, 19/12/2026; antes Catch & Evolve!). Textos do jogo e docs trocados. Falta o nome do place/experiência no Roblox (só com autorização do dono) e o `default.project.json`.
 
 ## Estado atual do jogo (o que existe hoje)
@@ -77,7 +78,7 @@ Revisado em 17/12/2026 contra MVP.md, GDD.md e GAMEPLAY_LOOP.md. Formato: **hoje
 24. **Tutorial:** capturar → equipar → coletar → melhorar → receber e equipar a criatura, explorar, iniciar batalha, usar habilidades, domesticar, gerenciar a equipe e ascender.
    - **Tutorial novo — feito em 19/12/2026, aguardando o dono testar** (decisões no MVP.md §17):
      - NPC novo **Oren, o Ancião** (`Workspace.World.Hub.NPCs.Anciao`, montado no Studio, `NpcKind = Guide`), logo à frente do spawn;
-     - conversa com retrato 3D, texto em máquina de escrever e botão Pular (`DialogueController`); começa sozinha quando o jogador chega perto;
+     - conversa com retrato 3D, texto em máquina de escrever e botão Pular (`DialogueController`); só começa quando o jogador aperta "Conversar" (o dono pediu, 20/12/2026: antes começava sozinha ao chegar perto);
      - o ovo vai para a bolsa do HUD ("Ovo x1"); no Jardim, o jogador põe o ovo no pedestal e choca segurando E;
      - novo estado do perfil `Starter = "Gift"` (ainda sem o ovo); o pedido `TakeEgg` só funciona perto do Ancião;
      - na luta, balões do Ancião dão as dicas: atacar e desviar; no atordoamento, domar (comida) ou finalizar (ouro);
@@ -307,3 +308,8 @@ O código foi adequado ao `ARCHITECTURE.md` sem mudar a jogabilidade. O mapa de 
    - NPCs: Mel, Bento, Lyra e Oren com avatares novos gerados por IA (antigos em `ServerStorage.HubBackup_20Dec.OldNPCs`). Lyra manteve pedestais/livros/runas; Oren ficou com o `RuneCrystal` flutuante (`Familiar`), sem o cajado.
    - Corrigido: som de "pronto" tocando todo frame no slot de magia vazio (`UI/SpecialDeck`), era o "chiado".
    - "Vender" do Estábulo virou **"Transmutar"** (vira essência).
+
+## ⚠️ Antes de lançar
+
+- Desligar `DevResetLive` em `src/shared/Config/Data.luau` (põe `false`). Hoje ele libera o botão "Zerar progresso" nas Configurações do jogo publicado, só para o dono do place.
+- Junto com isso, apagar `ResetController.luau` (Cristal do Recomeço, na praça) e tirá-lo do `Main.client.luau`.

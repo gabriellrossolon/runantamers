@@ -50,6 +50,13 @@ local tutorialCapture = false
 
 local session: any = nil
 local hitCount = 0
+-- Previsão local da tentativa (só feedback): o cliente julga na hora com a mesma fórmula do servidor e
+-- toca som/texto/pips sem esperar a ida e volta. A resposta do servidor manda; se discordar, corrige.
+local pending: { Result: string, Perfect: boolean, At: number }? = nil
+local authHits, authFailures = 0, 0 -- últimos valores confirmados pelo servidor
+local lastPress = 0
+local PRESS_COOLDOWN = 0.25 -- um pouco acima de Config.Capture.AttemptCooldown (o servidor ignoraria)
+local PENDING_TIMEOUT = 1 -- sem resposta nesse tempo: desfaz a previsão
 
 local function serverNow(): number
 	return workspace:GetServerTimeNow()
@@ -559,6 +566,8 @@ end
 local function open(payload: any)
 	session = payload
 	hitCount = 0
+	pending = nil
+	authHits, authFailures = payload.Hits, payload.Failures
 	local color = rarityColor(payload.Rarity)
 	titleLabel.Text = Locale.t("cap.feedTitle", { species = payload.Species })
 	titleLabel.TextColor3 = color
@@ -622,6 +631,49 @@ local function close()
 	t:Play()
 end
 
+local function hitFx(perfect: boolean)
+	local pos = creaturePosition()
+	local color = rarityColor(session.Rarity)
+	hitCount += 1
+	Audio.play("CaptureHit", { pitch = 1 + hitCount * 0.09 })
+	floatText(Locale.t(if perfect then "cap.pop.perfect" else "cap.pop.hit"), if perfect then Theme.Gold else Theme.Good)
+	Build.flash(bar, Theme.Good, 0.25)
+	Juice.shake(if perfect then 0.3 else 0.18)
+	if perfect then
+		Audio.play("Sparkle", { volume = 0.7 })
+	end
+	if pos then
+		Juice.burst(pos, color, if perfect then 24 else 12, "star")
+		WorldFxController.punch(session.SpawnId, 1)
+	end
+	local pip = pipsRow:FindFirstChild(`Pip{session.Hits}`) :: GuiObject?
+	if pip then
+		Build.pop(pip, 0.8)
+	end
+	hideHint()
+	throwFood(true, perfect)
+end
+
+local function missFx(prevFailures: number)
+	Audio.play("CaptureMiss")
+	floatText(Locale.t("cap.pop.miss"), Theme.Bad)
+	Build.flash(bar, Theme.Bad, 0.3)
+	Build.shake(root, 12)
+	Juice.shake(0.35)
+	if creaturePosition() then
+		WorldFxController.taunt(session.SpawnId)
+	end
+	local heart = livesRow:FindFirstChild(`Life{session.MaxFailures - prevFailures}`) :: GuiObject?
+	if heart then
+		Build.pop(heart, 0.8)
+	end
+	throwFood(false)
+	if hintLabel.Visible then
+		Build.shake(hintLabel, 6)
+		Build.flash(hintLabel, Theme.Gold, 0.3)
+	end
+end
+
 local function attempt()
 	if not session then
 		return
@@ -630,61 +682,54 @@ local function attempt()
 		Build.shake(readyLabel, 4)
 		return
 	end
+	local clock = os.clock()
+	if clock - lastPress < PRESS_COOLDOWN or (pending and clock - pending.At < PENDING_TIMEOUT) then
+		return
+	end
+	lastPress = clock
 	Build.pop(indicator, 0.5)
 	Commands.feedAttempt(session.SessionId)
+	-- Julga já, no instante do aperto (o servidor também volta no tempo pelo ping).
+	local off = math.abs(Formulas.indicator(serverNow(), session.Start, session.Period) - session.ZoneCenter)
+	local hit = off <= session.ZoneWidth / 2
+	local perfect = hit and off <= session.ZoneWidth * 0.18
+	pending = { Result = if hit then "Hit" else "Miss", Perfect = perfect, At = clock }
+	if hit then
+		session.Hits = math.min(session.Hits + 1, session.HitsNeeded)
+		rebuildPips()
+		hitFx(perfect)
+	else
+		local prevFailures = session.Failures
+		session.Failures = math.min(prevFailures + 1, session.MaxFailures)
+		rebuildPips()
+		missFx(prevFailures)
+	end
 end
 
 local function onUpdate(update: any)
 	if not session or update.SessionId ~= session.SessionId then
 		return
 	end
-	local prevFailures = session.Failures
+	local predicted = pending
+	pending = nil
+	local prevFailures = authFailures
+	authHits, authFailures = update.Hits, update.Failures
 	session.Hits = update.Hits
 	session.Failures = update.Failures
 	session.ZoneCenter = update.ZoneCenter
 	session.ZoneWidth = update.ZoneWidth
-	local pos = creaturePosition()
-	local color = rarityColor(session.Rarity)
+	rebuildPips()
 	if update.Result == "Hit" then
-		hitCount += 1
-		Audio.play("CaptureHit", { pitch = 1 + hitCount * 0.09 })
-		floatText(Locale.t(if update.Perfect then "cap.pop.perfect" else "cap.pop.hit"), if update.Perfect then Theme.Gold else Theme.Good)
-		Build.flash(bar, Theme.Good, 0.25)
-		Juice.shake(if update.Perfect then 0.3 else 0.18)
-		if update.Perfect then
-			Audio.play("Sparkle", { volume = 0.7 })
-		end
-		if pos then
-			Juice.burst(pos, color, if update.Perfect then 24 else 12, "star")
-			WorldFxController.punch(session.SpawnId, 1)
-		end
 		placeZone(true)
-		rebuildPips()
-		local pip = pipsRow:FindFirstChild(`Pip{session.Hits}`) :: GuiObject?
-		if pip then
-			Build.pop(pip, 0.8)
-		end
-		hideHint()
-		throwFood(true, update.Perfect)
+	end
+	-- O feedback já saiu na previsão; só toca de novo se o servidor discordou.
+	if predicted and predicted.Result == update.Result then
+		return
+	end
+	if update.Result == "Hit" then
+		hitFx(update.Perfect)
 	else
-		Audio.play("CaptureMiss")
-		floatText(Locale.t("cap.pop.miss"), Theme.Bad)
-		Build.flash(bar, Theme.Bad, 0.3)
-		Build.shake(root, 12)
-		Juice.shake(0.35)
-		if pos then
-			WorldFxController.taunt(session.SpawnId)
-		end
-		rebuildPips()
-		local heart = livesRow:FindFirstChild(`Life{session.MaxFailures - prevFailures}`) :: GuiObject?
-		if heart then
-			Build.pop(heart, 0.8)
-		end
-		throwFood(false)
-		if hintLabel.Visible then
-			Build.shake(hintLabel, 6)
-			Build.flash(hintLabel, Theme.Gold, 0.3)
-		end
+		missFx(prevFailures)
 	end
 end
 
@@ -704,6 +749,7 @@ local function onEnded(result: any)
 	local rarity = session.Rarity
 	local pos = creaturePosition()
 	session = nil
+	pending = nil
 	lassoStop(result.Result == "Success")
 	close()
 	if result.Result == "Success" then
@@ -942,6 +988,12 @@ function CaptureController.Init()
 		end
 		if not session then
 			return
+		end
+		-- Previsão sem resposta (o servidor ignorou o aperto): volta aos valores confirmados.
+		if pending and os.clock() - pending.At > PENDING_TIMEOUT then
+			pending = nil
+			session.Hits, session.Failures = authHits, authFailures
+			rebuildPips()
 		end
 		local t = serverNow()
 		local pos = Formulas.indicator(t, session.Start, session.Period)

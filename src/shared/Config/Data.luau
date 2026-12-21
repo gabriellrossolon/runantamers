@@ -9,4 +9,7 @@ return {
 	SessionLockTimeout = 300, -- trava não renovada há mais que isso = servidor caiu; pode ser tomada
 	LoadAttempts = 6,
 	SaveAttempts = 3,
+	-- TEMPORÁRIO (pré-lançamento): libera o botão "Zerar progresso" fora do Studio, só para o dono do place
+	-- (game.CreatorId). DESLIGAR (false) ANTES DE LANÇAR.
+	DevResetLive = true,
 }

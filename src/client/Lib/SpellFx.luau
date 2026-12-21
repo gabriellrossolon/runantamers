@@ -320,8 +320,9 @@ function Effects.show(msg:any,wild:Model?,pet:any,allies:{Vector3}?)
 		local at=center(wild,Vector3.zero)
 		local big=kind=="Projectile" and phase=="Impact"
 		if big and (id=="Vines" or id=="Spark") then
-			local size=wild:GetExtentsSize()
-			local ground=wild:GetPivot().Position
+			local cf,size=wild:GetBoundingBox()
+			at=cf.Position
+			local ground=at-up*size.Y*.5
 			local radius=math.clamp(math.max(size.X,size.Z)*.5,1,7)
 			local count=if level>=5 then 6 elseif level>=3 then 4 else 2
 			if id=="Vines" then

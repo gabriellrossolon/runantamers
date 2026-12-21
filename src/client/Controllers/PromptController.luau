@@ -63,6 +63,8 @@ local function accentFor(prompt: ProximityPrompt): Color3
 		return Color3.fromRGB(110, 245, 170)
 	elseif kind == "Fusion" then
 		return Color3.fromRGB(196, 140, 255)
+	elseif kind == "Reset" then
+		return Theme.Bad
 	end
 	local model = prompt:FindFirstAncestorOfClass("Model")
 	local rarity = model and model:GetAttribute("Rarity") :: string?

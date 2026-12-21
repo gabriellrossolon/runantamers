@@ -23,7 +23,11 @@ local DevService = {}
 
 function DevService.Start()
 	Remote.on("DevReset", { capacity = 1, refill = 0.2 }, function(player)
-		if not RunService:IsStudio() then
+		-- Fora do Studio: só o dono do place, enquanto Config.Data.DevResetLive (TEMPORÁRIO, tirar antes de lançar).
+		local liveOwner = Config.Data.DevResetLive == true
+			and game.CreatorType == Enum.CreatorType.User
+			and player.UserId == game.CreatorId
+		if not RunService:IsStudio() and not liveOwner then
 			log:warn(`DevReset ignorado fora do Studio: {player.UserId}`)
 			return
 		end

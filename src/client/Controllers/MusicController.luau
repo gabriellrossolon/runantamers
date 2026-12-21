@@ -1,6 +1,6 @@
 --!strict
--- Trilha sonora (Config.Music): exploração alterna faixas em loop; em luta troca para a música de
--- batalha com fade e volta ao terminar. Ajuste "Música" desliga. Usa a Audio API (AudioPlayer).
+-- Trilha sonora (Config.Music): todas as faixas são loops perfeitos. Exploração troca de faixa com
+-- crossfade a cada Cfg.ExploreLoops voltas; em luta troca para a música de batalha e volta ao terminar. Ajuste "Música" desliga. Usa a Audio API (AudioPlayer).
 
 local Players = game:GetService("Players")
 local SoundService = game:GetService("SoundService")
@@ -49,7 +49,7 @@ local function play(mode: string)
 	p.Name = mode
 	p.Asset = `rbxassetid://{track.Id}`
 	p.Volume = 0
-	p.Looping = mode == "Battle"
+	p.Looping = true
 	p.Parent = folder
 	local w = Instance.new("Wire")
 	w.SourceInstance = p
@@ -59,10 +59,16 @@ local function play(mode: string)
 	p:Play()
 	TweenService:Create(p, TweenInfo.new(Cfg.Fade, Enum.EasingStyle.Sine), { Volume = track.Volume * (if ducked then DUCK else 1) }):Play()
 	current = p
-	-- Exploração: ao terminar a faixa, passa para a próxima.
-	if mode == "Explore" then
-		p.Ended:Once(function()
-			if token == my then
+	-- Exploração: depois de algumas voltas, passa para a próxima faixa.
+	if mode == "Explore" and #list > 1 then
+		local loops = 0
+		local conn: RBXScriptConnection
+		conn = p.Looped:Connect(function()
+			loops += 1
+			if token ~= my then
+				conn:Disconnect()
+			elseif loops >= Cfg.ExploreLoops then
+				conn:Disconnect()
 				play("Explore")
 			end
 		end)

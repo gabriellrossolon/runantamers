@@ -372,8 +372,9 @@ local function register(model: Instance)
 			-- Faíscas subindo das cápsulas.
 			if pad then
 				local a = Instance.new("Attachment")
-				a.Name, a.Position = "LabMotes", Vector3.new(0, pad.Size.Y / 2 + 0.2, 0)
+				a.Name = "LabMotes"
 				a.Parent = pad
+				a.WorldCFrame = CFrame.new(pad.Position + Vector3.yAxis * (pad.Size.X*.5 + .2))
 				emitter(a, "sparkle", if capName == "CapsuleA" then rgb(90, 220, 255) else rgb(255, 200, 90), {
 					Rate = 4, Lifetime = NumberRange.new(1.4, 2.2), Speed = NumberRange.new(1.2, 2.4), SpreadAngle = Vector2.new(25, 25),
 					Size = NumberSequence.new(0.35, 0), Shape = Enum.ParticleEmitterShape.Disc, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
@@ -389,8 +390,9 @@ local function register(model: Instance)
 			local basePart = chamber and (chamber :: Model).PrimaryPart
 			if basePart then
 				local a = Instance.new("Attachment")
-				a.Name, a.Position = "LabRise", Vector3.new(0, basePart.Size.Y / 2 + 0.3, 0)
+				a.Name = "LabRise"
 				a.Parent = basePart
+				a.WorldCFrame = CFrame.new(basePart.Position + Vector3.yAxis * (basePart.Size.X*.5 + .3))
 				emitter(a, "sparkle", rgb(235, 140, 255), { Rate = 6, Lifetime = NumberRange.new(1.8, 2.4), Speed = NumberRange.new(2, 3),
 					Size = NumberSequence.new(0.25, 0.05), Shape = Enum.ParticleEmitterShape.Disc, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
 					EmissionDirection = Enum.NormalId.Top })
@@ -418,6 +420,7 @@ local function animateMachines(dt: number)
 		if m.Core then
 			local s = 2.2 * (1 + 0.08 * math.sin(t * 3) + m.Burst * 0.6)
 			m.Core.Size = Vector3.one * s
+			m.Core.CFrame = CFrame.new(m.Core.Position) * CFrame.Angles(0,t*.75,0) * CFrame.Angles(math.pi/4,0,.615)
 		end
 		if m.Light then
 			m.Light.Brightness = 2 + math.sin(t * 3) * 0.6 + m.Burst * 4

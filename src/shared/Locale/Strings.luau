@@ -574,6 +574,8 @@ local pt: { [string]: string } = {
 	["set.devResetGo"] = "Resetar",
 	["set.devResetSure"] = "Certeza?",
 	["n.devReset"] = "Save resetado! Tutorial reiniciado.",
+	["reset.use"] = "Recomeçar do zero",
+	["reset.name"] = "Cristal do Recomeço",
 
 	-- Ajustes
 	["set.title"] = "Ajustes",
@@ -1305,6 +1307,8 @@ local en: { [string]: string } = {
 	["set.devResetGo"] = "Reset",
 	["set.devResetSure"] = "Sure?",
 	["n.devReset"] = "Save reset! Tutorial restarted.",
+	["reset.use"] = "Start over",
+	["reset.name"] = "Fresh Start Crystal",
 
 	["set.title"] = "Settings",
 	["set.language"] = "Language",

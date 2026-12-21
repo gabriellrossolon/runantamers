@@ -472,9 +472,9 @@ function DataService.onLoaded(fn: (Player, Data) -> ())
 	end
 end
 
--- SÓ STUDIO: zera o perfil no lugar (mantém trava de sessão e idioma). Quem chama atualiza o mundo.
+-- Studio, ou Config.Data.DevResetLive (o DevService confere quem pode): zera o perfil no lugar (mantém trava de sessão e idioma). Quem chama atualiza o mundo.
 function DataService.resetForDev(player: Player): Data?
-	if not RunService:IsStudio() then
+	if not RunService:IsStudio() and DataCfg.DevResetLive ~= true then
 		return nil
 	end
 	local profile = profiles[player]

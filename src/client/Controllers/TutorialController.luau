@@ -29,7 +29,6 @@ local TutorialController = {}
 local RESOLVE_INTERVAL = 0.2
 local ARRIVED_DISTANCE = 7
 local TRAIL_TEXTURE = "rbxasset://textures/particles/sparkles_main.dds"
-local ELDER_TALK_DISTANCE = 13 -- chega perto do Ancião e a conversa começa sozinha (primeira vez)
 local SPEAKER = "npc.title.Guide"
 
 local localPlayer = Players.LocalPlayer
@@ -45,7 +44,6 @@ local trailTo: Attachment
 local currentStep = -1
 local bannerKey = ""
 local talking = false
-local autoTalked = false
 local saidFight = false
 local saidStunned = false
 local lastResult = "" -- "Tamed" | "Defeated": fala final do Ancião
@@ -213,7 +211,7 @@ local function giveEggFx()
 	end)
 end
 
--- Conversa com o Ancião (prompt "Conversar" ou chegando perto no passo 1).
+-- Conversa com o Ancião: só pelo prompt "Conversar" (o dono pediu que não comece sozinha, 20/12/2026).
 function TutorialController.talk()
 	if talking then
 		return
@@ -225,7 +223,6 @@ function TutorialController.talk()
 	local m = elder()
 	talking = true
 	if data.Starter == "Gift" then
-		autoTalked = true
 		DialogueController.play(SPEAKER, { "elder.intro.1", "elder.intro.2", "elder.intro.3", "elder.intro.4" }, m)
 		giveEggFx()
 		Commands.takeEgg()
@@ -368,9 +365,6 @@ function apply(step: number, data: any, previous: any)
 		return
 	end
 
-	if step == GIFT and before ~= GIFT then
-		autoTalked = false -- perfil novo (ou reset no Studio): o Ancião recebe de novo
-	end
 	if step == FIGHT and before ~= FIGHT then
 		saidFight, saidStunned = false, false
 	end
@@ -548,16 +542,6 @@ function TutorialController.Init()
 			return
 		end
 		battleHints()
-		-- Passo 1: chegou perto do Ancião, a conversa começa sozinha (uma vez por sessão).
-		if currentStep == GIFT and not autoTalked and not talking then
-			local m = elder()
-			local hrp = m and m:FindFirstChild("HumanoidRootPart") :: BasePart?
-			if hrp and (hrp.Position - root.Position).Magnitude < ELDER_TALK_DISTANCE then
-				autoTalked = true
-				task.spawn(TutorialController.talk)
-			end
-		end
-
 		-- Tutorial do time: chegou perto do Bento → ele fala e abre o Estábulo com o guia.
 		if currentStep == TEAM and not bentoTalked and markerTarget and markerTarget.Parent
 			and markerTarget.Parent.Name == "Tratador"

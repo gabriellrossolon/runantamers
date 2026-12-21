@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
 
 local Shared = game:GetService("ReplicatedStorage").Shared
+local Config = require(Shared.Config)
 local Commands = require(script.Parent.Parent.Lib.Commands)
 local Locale = require(Shared.Locale)
 local Theme = require(script.Parent.Parent.UI.Theme)
@@ -95,8 +96,19 @@ local function onOff(v: boolean): string
 	return Locale.t(if v then "set.on" else "set.off")
 end
 
+local function canReset(): boolean
+	if RunService:IsStudio() then
+		return true
+	end
+	return Config.Data.DevResetLive == true
+		and game.CreatorType == Enum.CreatorType.User
+		and Players.LocalPlayer.UserId == game.CreatorId
+end
+
+SettingsController.canReset = canReset
+
 function SettingsController.Init()
-	panel = PanelLib.new("SettingsPanel", "set.title", Vector2.new(460, if RunService:IsStudio() then 586 else 516))
+	panel = PanelLib.new("SettingsPanel", "set.title", Vector2.new(460, if canReset() then 586 else 516))
 	Build.list(Enum.FillDirection.Vertical, 10, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Top).Parent = panel.Body
 
 	local langButton = row(1, "set.language", function()
@@ -134,8 +146,9 @@ function SettingsController.Init()
 		SettingsController.set("MouseLook", settings.MouseLook == false)
 	end)
 
-	-- Só no Studio: zera o save para testar o tutorial (o servidor também recusa fora do Studio).
-	if RunService:IsStudio() then
+	-- Studio, ou o dono do place no jogo publicado enquanto Config.Data.DevResetLive (TEMPORÁRIO).
+	-- O servidor confere de novo.
+	if canReset() then
 		local resetButton: TextButton
 		resetButton = row(7, "set.devReset", function()
 			return Locale.t(if confirmUntil > os.clock() then "set.devResetSure" else "set.devResetGo")

@@ -43,6 +43,7 @@ local ORDER = {
 	"FusionController",
 	"EvolutionController",
 	"TutorialController",
+	"ResetController",
 }
 
 Audio.preload()

@@ -2508,8 +2508,8 @@ local function onFx(name: string, payload: any)
 	elseif name == "StatusTick" then
 		local wild = wildBySpawn[payload.SpawnId]
 		if wild then
-			local ext = wild.Model:GetExtentsSize()
-			PowerFx.statusTick(payload, wild.Model:GetPivot().Position + Vector3.yAxis * (ext.Y * 0.5), ext.Y)
+			local cf, ext = wild.Model:GetBoundingBox()
+			PowerFx.statusTick(payload, cf.Position, ext.Y)
 			flashModel(wild.Model, if payload.Kind=="Burn" then Color3.fromRGB(255,120,50) else Color3.fromRGB(150,235,90), 0.45, 0.15)
 		end
 	elseif name == "WildCharge" then

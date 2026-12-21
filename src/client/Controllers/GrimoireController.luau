@@ -81,13 +81,13 @@ local function draw()
 	local list=Build.new("ScrollingFrame",{Name="List",Position=UDim2.fromScale(.015,.125),Size=UDim2.fromScale(.385,.84),
 		BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=4,ScrollBarImageColor3=Theme.Gold,
 		CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y,Parent=page},
-		{Build.new("UIListLayout",{Padding=UDim.new(0,8),SortOrder=Enum.SortOrder.LayoutOrder}),
+		{Build.new("UIListLayout",{Padding=UDim.new(0,5),SortOrder=Enum.SortOrder.LayoutOrder}),
 		Build.new("UIPadding",{PaddingTop=UDim.new(0,4),PaddingBottom=UDim.new(0,6),PaddingLeft=UDim.new(0,6),PaddingRight=UDim.new(0,9)})})
 	for i,id in Spells.Order do
 		local color=Spells.Defs[id].Color
 		local slot=table.find(book.Slots,id)
 		local btn=Build.new("TextButton",{Name=id,Text="",LayoutOrder=i,
-			AutoButtonColor=false,Size=UDim2.new(1,0,0,50),BackgroundColor3=if id==selected then color:Lerp(Theme.BgDark,.62) else Theme.BgDark,
+			AutoButtonColor=false,Size=UDim2.new(1,0,0,47),BackgroundColor3=if id==selected then color:Lerp(Theme.BgDark,.62) else Theme.BgDark,
 			Parent=list},{Build.corner(),Build.stroke(color,if id==selected then 2.6 else 1,if id==selected then 0 else .58)})
 		local learned=book.Known[id]
 		local parts=if learned then 0 else Spells.Shards.Need[id] or 0

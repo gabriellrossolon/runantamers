@@ -37,11 +37,12 @@ local function radial(angle: number): Vector3
 	return Vector3.new(math.cos(angle),0,math.sin(angle))
 end
 
-function Rx.arc(a: Vector3, b: Vector3, width: number, tint: Color3)
+function Rx.arc(a: Vector3, b: Vector3, width: number, tint: Color3, duration: number?)
 	local length = (b-a).Magnitude
 	if length < .05 then return end
 	local n = math.clamp(math.ceil(length*1.4),3,10)
-	local group = life("Arc",.19)
+	local seconds = duration or .17
+	local group = life("Arc",seconds+.025)
 	local prev = a
 	for j=1,n do
 		local tip = if j==n then b else a:Lerp(b,j/n) + radial(math.random()*6.28)*length/n*.52
@@ -49,7 +50,7 @@ function Rx.arc(a: Vector3, b: Vector3, width: number, tint: Color3)
 		if span > .01 then
 			local cf = CFrame.lookAt((tip+prev)*.5,tip)
 			local p = piece(group,cf,Vector3.new(width,width,span+width),if j%3==0 then white else tint,.04)
-			Tween:Create(p,TweenInfo.new(.17,Enum.EasingStyle.Quad,Enum.EasingDirection.In),
+			Tween:Create(p,TweenInfo.new(seconds,Enum.EasingStyle.Quad,Enum.EasingDirection.In),
 				{Transparency=1,Size=Vector3.new(.02,.02,span)}):Play()
 		end
 		prev = tip
@@ -62,29 +63,50 @@ function Rx.shell(model: Model): Model
 	local group = Instance.new("Model")
 	group.Name = "FrostShell"
 	group.Parent = Juice.folder()
-	local h = size.Y
-	local foot = cf.Position-up*h*.5
-	for i=0,6 do
-		local angle = i*math.pi/3
-		local offset = radial(angle)*Vector3.new(size.X,0,size.Z)*.46
-		local height = h*(.54+.27*(i%2))
-		local target = CFrame.new(foot+offset+up*height*.5)*CFrame.Angles(0,-angle,.21)*CFrame.Angles(0,.65,0)
-		local extent = Vector3.new(h*.24,height,h*.24)
-		if i==0 then
-			target = cf
-			extent = size*1.08
+	-- Uma única massa de gelo, com veios claros nas arestas e lascas inclinadas na base.
+	local foot = cf.Position-up*size.Y*.5
+	local width = math.max(size.X,size.Z)*1.11
+	local h = math.max(size.Y*1.12,width*.76)
+	local root = CFrame.new(foot)*CFrame.Angles(0,select(2,cf:ToOrientation()),0)
+	local function grow(target: CFrame, extent: Vector3, color: Color3, alpha: number, crystal: boolean)
+		local start = target-up*(target.Position.Y-foot.Y)*.96
+		local p = piece(group,start,extent*Vector3.new(1,.04,1),color,1)
+		if crystal then
+			p.Material = Enum.Material.Ice
+			p.Reflectance = .09
 		end
-		local p = piece(group,target-up*extent.Y*.47,extent*Vector3.new(1,.06,1),ice,.85)
-		p.Material = Enum.Material.Ice
-		Tween:Create(p,TweenInfo.new(.23,Enum.EasingStyle.Back,Enum.EasingDirection.Out),
-			{Size=extent,CFrame=target,Transparency=if i==0 then .51 else .28}):Play()
+		Tween:Create(p,TweenInfo.new(.24,Enum.EasingStyle.Back,Enum.EasingDirection.Out),
+			{Size=extent,CFrame=target,Transparency=alpha}):Play()
 	end
+	grow(root*CFrame.new(0,h*.5,0),Vector3.new(width,h,width),rgb(51,173,242),.56,true)
+	local rim = math.clamp(width*.024,.05,.21)
+	for i=0,3 do
+		local side = root*CFrame.Angles(0,i*math.pi*.5,0)*CFrame.new(0,0,width*.5)
+		grow(side*CFrame.new(width*.5,h*.5,0),Vector3.new(rim,h,rim),ice,.38,false)
+		for _,y in {rim,h-rim} do
+			grow(side*CFrame.new(0,y,0),Vector3.new(width,rim,rim),white,.43,false)
+		end
+		for j=1,2 do
+			local length = width*(if j==1 then .39 else .2)
+			grow(side*CFrame.new(width*(.1+j*.084),h*.71,rim*.3)*CFrame.Angles(0,0,-.55),
+				Vector3.new(rim,length,rim*.5),white,.38,false)
+			local height = h*(if j==1 then .34 else .21)
+			local target = side*CFrame.new((j-1.5)*width*.57,height*.5,0)*CFrame.Angles(.35,.65,.16)
+			grow(target,Vector3.new(width*.17,height,width*.17),ice,.21,true)
+		end
+	end
+	Juice.burst(foot+up*.4,ice,12,"shards",.68)
 	return group
 end
 
 -- Hélices segmentadas; a ponta de cada ramo se fecha em volta do alvo.
-function Rx.vines(base: Vector3, h: number, radius: number, count: number, mode: string)
-	local group = life(mode,1)
+function Rx.vines(base: Vector3, h: number, radius: number, count: number, mode: string): Model
+	local held = mode=="Root"
+	local group = if held then Instance.new("Model") else life(mode,1)
+	if held then
+		group.Name = "RootVines"
+		group.Parent = Juice.folder()
+	end
 	local wilt, burn = mode=="Wither", mode=="Wildfire"
 	for i=1,count do
 		local angle = i*2*math.pi/count
@@ -103,11 +125,25 @@ function Rx.vines(base: Vector3, h: number, radius: number, count: number, mode:
 			if burn or wilt then
 				Juice.burst(tip,if burn then fire else rgb(73,26,94),3,if burn then "comet" else "smoke",.48)
 			end
-			Tween:Create(p,TweenInfo.new(.34,Enum.EasingStyle.Quad,Enum.EasingDirection.In,0,false,if burn then .17 else .51),
-				{Transparency=1,Size=extent*.18,Position=if wilt then tip-up*(tip.Y-base.Y) else tip}):Play()
+			if held then
+				if j>=3 then
+					local leaf = piece(group,cf*CFrame.Angles(.67,0,.6),Vector3.one*.04,green,0)
+					leaf.Shape, leaf.Material = Enum.PartType.Ball, Enum.Material.SmoothPlastic
+					Tween:Create(leaf,TweenInfo.new(.19,Enum.EasingStyle.Back,Enum.EasingDirection.Out,0,false,delayTime+.1),
+						{Position=tip+up*w,Size=Vector3.new(w*1.67,w*.55,w*3.6)}):Play()
+				end
+				prev = tip
+				continue
+			end
+			task.delay(if burn then .17 else .51,function()
+				if not p.Parent then return end
+				Tween:Create(p,TweenInfo.new(.34,Enum.EasingStyle.Quad,Enum.EasingDirection.In),
+					{Transparency=1,Size=extent*.18,Position=if wilt then tip-up*(tip.Y-base.Y) else tip}):Play()
+			end)
 			prev = tip
 		end
 	end
+	return group
 end
 
 local function shatter(pos: Vector3, radius: number)
