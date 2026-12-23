@@ -16,14 +16,19 @@ Funcionalidades futuras aprovadas como direção, não como calendário ou espec
 - Aprendizado/aquisição de magias por NPC, compras ou gacha; ampliar para dois ou três slots, sujeito a testes.
 - Quarta habilidade de criatura por evolução; habilidades exclusivas de variantes.
 - Especializações ofensivas, defensivas e suporte; estudar suporte a partir da reserva.
+- **Segunda classe numa evolução** (dono, 22/12/2026, ideia para pensar): hoje cada espécie tem uma classe só (`docs/CLASSES.md`). Uma evolução poderia ganhar uma segunda, só quando fizer sentido. Exemplo: Shroom Adulto = Controlador + Duelista.
 - Item especial para aprimorar Potencial Natural; regras ainda abertas.
 - Afinidades com múltiplas vantagens/fraquezas, se o balanceamento justificar.
+- **Grimórios equipáveis** (dono, 21/12/2026): item do Domador com raridade e nível que dá o dano base das magias; vem de missões e drops raros (chefes, Runans raros). Quem foca em magia caça o melhor grimório.
+- **Visual das magias por estrela** (dono, 21/12/2026): a magia muda de aparência conforme sobe de estrela. O dono faz depois.
 
 ## 2. Mundo e coleção
 
 Desertos Ardentes e Vulcão Adormecido, com intenção de seis a oito espécies por expansão. Mapas maiores, subáreas e habitats com spawns distintos. O total de espécies futuras não está fechado. Portais permanentemente desbloqueados, com aviso de poder insuficiente.
 
 Espécies já criadas para esses biomas (Deserto: Prickle, Sandbit, Djinn, Quartz, Scarab; Vulcão: Ember, Magmo, Phantom, Oculus, Ignis) ficam desligadas até a expansão.
+
+~~**Ciclo de dia e noite**~~ (dono, 22/12/2026): **entrou no MVP no mesmo dia** (ver MVP.md §2 e TODO item 35). Texto original: o horário vem do servidor e é o mesmo para todos e em todos os mapas (noite na cidade = noite na floresta). Algumas espécies só aparecem de dia ou só à noite, quando fizer sentido. Abertos: duração do ciclo, quanto da volta é noite, quais espécies, se a noite muda raridade. Base visual já testada: o preset "Noite mágica" do teste de visual (22/12/2026).
 
 Expansão do estábulo por Gold; coleta de frutos no mapa (já existe no código, desligada no MVP); jardim periódico de frutas/vegetais; missões regulares; recompensas por liberar criaturas (avaliar XP, reputação, alimentos ou recursos); possíveis exigências de alimentos raros para lendárias. Ovos por bioma, evento ou categoria, e ovos como recompensa de missões. Cosméticos equipáveis, skins completas e boosts de XP após introdução de XP.
 

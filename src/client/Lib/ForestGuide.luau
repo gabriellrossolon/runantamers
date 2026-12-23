@@ -5,6 +5,7 @@ local Lighting = game:GetService("Lighting")
 local TweenService = game:GetService("TweenService")
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Forest = require(Shared.Config.ForestZones)
+local Levels = require(Shared.Config.Levels)
 local Locale = require(Shared.Locale)
 local Build = require(script.Parent.Parent.UI.Build)
 local Guide = {}
@@ -54,8 +55,17 @@ function Guide.start(gui: ScreenGui)
 				local region = Forest.Zones[zone]
 				local accent = Forest.Colors[zone] or region.Color
 				name.TextColor3 = accent:Lerp(Color3.new(1,1,1),.68)
-				rank.Text = if region then Locale.t("zone.rank."..zone) else "━   ◆   ━"
-				rank.TextColor3 = accent
+				local danger = Forest.Danger[zone]
+				if zone == "Crown" then
+					rank.Text = Locale.t("zone.rank.Crown")
+				elseif danger then
+					local lo, hi = Levels.range("Forest", zone)
+					rank.Text = Locale.t("zone.rank", { a = lo, b = hi, danger = Locale.t("zone.danger."..danger) })
+				else
+					rank.Text = "━   ◆   ━"
+				end
+				-- Perigo alto puxa a cor para o vermelho (lê de longe que ali é sério).
+				rank.TextColor3 = if danger and danger >= 4 then accent:Lerp(Color3.fromRGB(255,95,80),.55) elseif danger == 3 then accent:Lerp(Color3.fromRGB(255,150,90),.3) else accent
 				title.Size = UDim2.fromOffset(math.clamp(gui.AbsoluteSize.X*.8,190,420),if gui.AbsoluteSize.Y<480 then 53 else 76)
 				title.Visible = true
 				hide = now+2.25

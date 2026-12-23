@@ -8,7 +8,9 @@
 -- Model.HP / MaxHP / Stunned / StrikeEpoch. Para o dono: remote BattleState.
 -- Fx: WildRush, BattleStarted, BattleHit, SkillCast, SkillLaunch, SkillUsed, SkillFizzled, SpellCast, SpellConfirmed, WildCharge,
 --     WildImpact, ChargeCancelled, Stunned, Recovered, Defeated, CreatureFainted, CreatureSwapped,
---     CreatureEscaped, BattleEnded.
+--     CreatureEscaped, BattleEnded, WildTrick, WildTrickUsed, WildTrickCancelled, WildHeal, WildThornsHit, FoeCleansed.
+-- Artimanhas dos selvagens (Config/WildTricks, docs/INIMIGOS.md): Model.Wb<Efeito> (efeito no selvagem) e
+-- Player.Fd<Efeito> (efeito no Runan em campo) = fim em tempo do servidor.
 -- Eventos de servidor (Lib/Events): BattleStarted, BattleEnded, CreatureDefeated, GoldChanged.
 
 local Players = game:GetService("Players")
@@ -41,6 +43,7 @@ local Magic = require(script.Parent.Parent.Lib.TamerMagic)
 local SpellBookService = require(script.Parent.SpellBookService)
 local ST = Cfg.Status
 local RX = Config.Reactions
+local WT = Config.WildTricks
 local dummySpellHp: () -> number -- definida mais abaixo (vida de referência do boneco)
 
 type Battle = {
@@ -55,8 +58,10 @@ type Battle = {
 	NextHit: number,
 	NextCounter: number,
 	SlamCount: number,
+	HitCount: number, -- botes do básico do Runan em campo (sequência do estilo, Config/CombatStyles)
+	Energy: { [string]: number }, -- Energia Rúnica por Runan (Despertar); zera no fim da luta e no desmaio
 	-- OnCreature: o golpe mira a criatura em campo (CreatureId); senão mira o Domador.
-	Slam: { Windup: number, Move: string?, Branches: {Vector3}?, Position: Vector3, At: number, Radius: number, Heavy: boolean, OnCreature: boolean, CreatureId: string }?,
+	Slam: { Windup: number, Move: string?, Branches: {Vector3}?, Position: Vector3, At: number, Radius: number, Heavy: boolean, OnCreature: boolean, CreatureId: string, Marked: boolean? }?,
 	ShieldUntil: number,
 	DodgeUntil: number, -- invencibilidade da esquiva contra o golpe avisado
 	Casting: number, -- os.clock() em que a carga do poder termina (0 = livre)
@@ -68,9 +73,22 @@ type Battle = {
 	LeashOut: number, -- os.clock() em que saiu do raio (0 = dentro); passa de LeashGrace = fim
 	LeashRadius: number, -- raio da fuga desta luta (borda do selvagem + distância do bioma/chefe)
 	Status: Status, -- efeitos dos poderes no selvagem (docs/PODERES.md)
+	-- Efeitos de equipe (Config/Classes): efeito -> fim em os.clock(). Ficam na luta, não no Runan, então
+	-- valem para quem estiver em campo e continuam depois da troca.
+	Team: { [string]: number },
 	Beam: any?, -- raio em canalização { CreatureId, Slot, Cooldown, Released }; o golpe avisado ou soltar o botão interrompe
 	BeamCast: number?, -- fim da carga do raio pedido (para soltar antes de ele sair)
 	BeamReleased: number?,
+	-- Poderes do selvagem (Config/WildTricks): o kit da espécie, ao acaso, numa versão selvagem.
+	TrickKit: { string }, -- poderes que ele usa (vazio = não usa: Orvalho, chefe, boneco)
+	TrickCd: { [string]: number }, -- recarga de cada poder (os.clock)
+	Trick: { Skill: string, At: number, CreatureId: string }?, -- em aviso; prender/atordoar antes de At cancela
+	NextTrick: number,
+	Wild: { [string]: number }, -- efeitos do selvagem nele mesmo (Fortify/Thorns/Haste) -> fim
+	Foe: { [string]: number }, -- efeitos no Runan em campo (Vulnerable/Weaken/Root/Mark) -> fim; a troca limpa
+	HealLeft: number, -- pulsos de cura que faltam
+	HealNext: number,
+	HealAmount: number,
 }
 
 -- Tempos em os.clock(); 0 = sem o efeito.
@@ -93,6 +111,10 @@ type Status = {
 	WetUntil: number,
 	ShockUntil: number,
 	FrozenUntil: number,
+	-- Efeitos de classe no selvagem (Config/Classes).
+	WeakenUntil: number,
+	StunUntil: number,
+	TauntUntil: number,
 }
 
 local CombatService = {}
@@ -111,14 +133,27 @@ local function toServerTime(t: number): number
 	return workspace:GetServerTimeNow() + (t - os.clock())
 end
 
--- Relógio dos botes da criatura (o cliente anima por ele). No boneco de treino o modelo é de todos,
--- então o relógio vai no jogador.
-local function setStrike(player: Player, spawn: any, at: number)
-	if spawn.Dummy then
-		player:SetAttribute("DummyStrike", toServerTime(at))
-	else
-		spawn.Model:SetAttribute("StrikeEpoch", toServerTime(at))
+-- Relógio dos botes da criatura (o cliente anima por ele): o contato cai em Epoch + Period × n, e o
+-- próximo é exatamente b.NextHit. Publicado a cada mudança de NextHit e a cada bote, com o intervalo
+-- real (SPD, Acelerar, magia): com um período fixo no cliente, a mordida e o dano escorregavam até 1–2 s.
+-- cycles = quantos períodos antes de NextHit fica a época (1 = descansa até o preparo; 2 = acabou de
+-- bater, mostra a volta). No boneco de treino o modelo é de todos, então o relógio vai no jogador.
+local function setStrike(player: Player, spawn: any, nextHit: number, period: number, cycles: number?)
+	local epoch = toServerTime(nextHit - period * (cycles or 1))
+	local holder: Instance = if spawn.Dummy then player else spawn.Model
+	local prefix = if spawn.Dummy then "DummyStrike" else "StrikeEpoch"
+	-- Tipo do próximo golpe (bote ou tiro), pela sequência do estilo do Runan em campo.
+	local kind = "Melee"
+	local b = battles[player]
+	local id = TeamService.active(player)
+	local data = DataService.get(player)
+	local rec = b and id and data and data.Creatures[id]
+	if b and rec then
+		kind = Config.CombatStyles.kindAt(rec.Species, rec.Stage, b.HitCount + 1)
 	end
+	holder:SetAttribute(prefix, epoch)
+	holder:SetAttribute(prefix .. "Period", period)
+	holder:SetAttribute(prefix .. "Kind", kind)
 end
 
 local function isStunned(b: Battle): boolean
@@ -156,12 +191,141 @@ local function pushState(player: Player)
 		ImpactRadius = if b and b.Slam then b.Slam.Radius else 0,
 		Heavy = b ~= nil and b.Slam ~= nil and b.Slam.Heavy,
 		Stunned = b ~= nil and isStunned(b),
+		Energy = if b then b.Energy else nil, -- Energia Rúnica por Runan (Despertar, Config.Combat.Awakening)
 	})
+end
+
+-- Energia Rúnica (A3): só o Runan em campo carrega; cheia, avisa uma vez (som/brilho no cliente).
+local function charge(player: Player, b: Battle, id: string?, amount: number)
+	if not id or amount <= 0 or battles[player] ~= b then
+		return
+	end
+	local A = Cfg.Awakening
+	local before = b.Energy[id] or 0
+	if before >= A.Max then
+		return
+	end
+	local after = math.min(A.Max, before + amount)
+	b.Energy[id] = after
+	if after >= A.Max then
+		SyncService.fxAll("AwakenReady", { UserId = player.UserId, CreatureId = id })
+	end
+	pushState(player)
 end
 
 local function newStatus(): Status
 	return { Poison = 0, PoisonUntil = 0, PoisonNext = 0, PoisonPower = 0, SlowUntil = 0, RootUntil = 0, VulnUntil = 0, MarkUntil = 0,
-		Charges = {}, ChargeAt = {}, BurnUntil = 0, BurnNext = 0, BurnDamage = 0, WetUntil = 0, ShockUntil = 0, FrozenUntil = 0 }
+		Charges = {}, ChargeAt = {}, BurnUntil = 0, BurnNext = 0, BurnDamage = 0, WetUntil = 0, ShockUntil = 0, FrozenUntil = 0,
+		WeakenUntil = 0, StunUntil = 0, TauntUntil = 0 }
+end
+
+-- Regra de acumulação dos efeitos de classe (Config/Classes): efeito igual não soma; aplicar de novo
+-- só renova a duração (fica a mais longa), até MaxDuration a partir de agora.
+local Classes = Config.Classes
+local extend = Classes.renew
+
+local function teamOn(b: Battle, effect: string): boolean
+	return now() < (b.Team[effect] or 0)
+end
+
+-- Valor do efeito de equipe se ativo (Config.Classes.Effects[effect].Value), senão 0.
+local function teamValue(b: Battle, effect: string): number
+	return if teamOn(b, effect) then Classes.Effects[effect].Value else 0
+end
+
+-- Publica os efeitos de equipe no jogador (Tm<Efeito> = fim em tempo do servidor): HUD do dono e
+-- efeito no corpo do Runan em campo, para todos.
+local function showTeam(b: Battle)
+	local player, t = b.Player, now()
+	for _, effect in Classes.TeamOrder do
+		local at = b.Team[effect] or 0
+		player:SetAttribute("Tm" .. effect, if at > t then toServerTime(at) else nil)
+	end
+end
+
+local function clearTeam(player: Player)
+	for _, effect in Classes.TeamOrder do
+		player:SetAttribute("Tm" .. effect, nil)
+	end
+end
+
+-- Dano que o lado do Domador recebe do selvagem: Enfraquecido (no selvagem) e Fortificado (no time).
+local function incomingMult(b: Battle): number
+	local weak = if now() < b.Status.WeakenUntil then 1 - Classes.Effects.Weaken.Value else 1
+	return weak * (1 - teamValue(b, "Fortify"))
+end
+
+-- ARTIMANHAS DOS SELVAGENS (Config/WildTricks, docs/INIMIGOS.md) ---------------------------------
+local function wildOn(b: Battle, effect: string): boolean
+	return now() < (b.Wild[effect] or 0)
+end
+
+local function foeOn(b: Battle, effect: string): boolean
+	return now() < (b.Foe[effect] or 0)
+end
+
+-- Publica os efeitos das artimanhas: Wb<Efeito> no modelo do selvagem (placa e corpo) e Fd<Efeito> no
+-- jogador (faixa do time e corpo do Runan em campo). Fim em tempo do servidor.
+local function showTricks(b: Battle)
+	local t = now()
+	local spawn = SpawnService.get(b.SpawnId)
+	if spawn and not spawn.Dummy then
+		for _, effect in WT.SelfOrder do
+			local at = b.Wild[effect] or 0
+			spawn.Model:SetAttribute("Wb" .. effect, if at > t then toServerTime(at) else nil)
+		end
+	end
+	for _, effect in WT.FoeOrder do
+		local at = b.Foe[effect] or 0
+		b.Player:SetAttribute("Fd" .. effect, if at > t then toServerTime(at) else nil)
+	end
+end
+
+-- Vulnerável (artimanha): o Runan em campo leva mais dano.
+local function foeHurtMult(b: Battle): number
+	return if foeOn(b, "Vulnerable") then 1 + WT.Values.Vulnerable else 1
+end
+
+-- Enfraquecido (artimanha): o Runan em campo causa menos dano.
+local function foeDealMult(b: Battle): number
+	return if foeOn(b, "Weaken") then 1 - WT.Values.Weaken else 1
+end
+
+-- Selvagem Acelerado (artimanha): revide e golpe avisado mais frequentes (o aviso não muda).
+local function wildPace(b: Battle): number
+	return if wildOn(b, "Haste") then 1 / (1 + WT.Values.Haste) else 1
+end
+
+-- Corta a artimanha em aviso (prender/atordoar/congelar, atordoamento, fim da luta). Tenta de novo depois.
+local function cancelTrick(b: Battle, interrupted: boolean)
+	if not b.Trick then
+		return
+	end
+	b.Trick = nil
+	b.NextTrick = now() + WT.RetryAfter
+	SyncService.fxAll("WildTrickCancelled", { SpawnId = b.SpawnId, UserId = b.Player.UserId, Interrupted = interrupted })
+end
+
+-- Troca ou desmaio: o que a artimanha pôs no Runan que saiu some (trocar é a resposta).
+local function cleanseFoe(b: Battle, prevId: string?)
+	local t, effects = now(), {}
+	for _, effect in WT.FoeOrder do
+		if (b.Foe[effect] or 0) > t then
+			table.insert(effects, effect)
+		end
+	end
+	b.Foe = {}
+	showTricks(b)
+	if #effects > 0 then
+		SyncService.fxAll("FoeCleansed", { UserId = b.Player.UserId, SpawnId = b.SpawnId, CreatureId = prevId, Effects = effects })
+	end
+end
+
+-- Zera tudo das artimanhas (atordoado ou fim da luta).
+local function clearTricks(b: Battle)
+	cancelTrick(b, false)
+	b.Wild, b.Foe, b.HealLeft = {}, {}, 0
+	showTricks(b)
 end
 
 -- Status no modelo do selvagem (todo mundo vê os efeitos): StPoison = acúmulos; os outros = fim em
@@ -184,6 +348,9 @@ local function showStatus(b: Battle)
 	model:SetAttribute("StWet", untilAt(st.WetUntil))
 	model:SetAttribute("StShock", untilAt(st.ShockUntil))
 	model:SetAttribute("StFrozen", untilAt(st.FrozenUntil))
+	model:SetAttribute("StWeaken", untilAt(st.WeakenUntil))
+	model:SetAttribute("StStun", untilAt(st.StunUntil))
+	model:SetAttribute("StTaunt", untilAt(st.TauntUntil))
 end
 
 local function clearStatus(b: Battle)
@@ -194,11 +361,12 @@ end
 
 -- Segura o selvagem por alguns segundos (raiz, choque, congelar): corta o golpe avisado leve e adia
 -- o próximo golpe e o revide.
-local function hold(b: Battle, seconds: number, applied: { [string]: any }?)
+-- hard = atordoar: corta até o golpe pesado.
+local function hold(b: Battle, seconds: number, applied: { [string]: any }?, hard: boolean?)
 	local t = now()
 	local slam = b.Slam
 	if slam and t < slam.At then
-		if slam.Heavy then
+		if slam.Heavy and not hard then
 			if applied then applied.Resisted = true end
 		else
 			b.Slam = nil
@@ -206,8 +374,14 @@ local function hold(b: Battle, seconds: number, applied: { [string]: any }?)
 			if applied then applied.Interrupted = true end
 		end
 	end
+	-- Artimanha em aviso: prender, atordoar ou congelar cancela (é a resposta do Controlador).
+	if b.Trick and t < b.Trick.At then
+		cancelTrick(b, true)
+		if applied then applied.Interrupted = true end
+	end
 	b.NextSlam = math.max(b.NextSlam, t + seconds + 0.4)
 	b.NextCounter = math.max(b.NextCounter, t + seconds + 0.4)
+	b.NextTrick = math.max(b.NextTrick, t + seconds + 0.4)
 end
 
 -- Aplica os status do poder no selvagem. Devolve o que pegou (para o texto flutuante), ou nil.
@@ -248,6 +422,25 @@ local function applyStatus(b: Battle, skill: any, power: number, rel: string?): 
 			st.RootUntil = math.max(st.RootUntil, t + skill.Root)
 			applied.Root = true
 			hold(b, st.RootUntil - t, applied)
+		end
+	end
+	-- Efeitos de classe (Config/Classes): renovam, não somam.
+	if skill.Weaken then
+		st.WeakenUntil = extend(st.WeakenUntil, t, skill.Weaken)
+		applied.Weaken = true
+	end
+	if skill.Taunt then
+		st.TauntUntil = extend(st.TauntUntil, t, skill.Taunt)
+		applied.Taunt = true
+	end
+	if skill.Stun then
+		if spawn.Zone == "Crown" then
+			applied.Resisted = true -- o chefe não fica atordoado (como na raiz e no congelar)
+		elseif t >= st.StunUntil then
+			-- Já atordoado: não renova (golpes múltiplos não esticam além de StunMax nem prendem em cadeia).
+			st.StunUntil = extend(st.StunUntil, t, math.min(skill.Stun, Classes.StunMax))
+			applied.Stun = true
+			hold(b, st.StunUntil - t, applied, true)
 		end
 	end
 	if next(applied) == nil then
@@ -298,7 +491,11 @@ local function fighterSpot(player: Player, b: Battle, id: string, root: BasePart
 	for _, model in mine:GetChildren() do
 		if model:IsA("Model") and model:GetAttribute("CreatureId") == id then
 			local ext = model:GetExtentsSize()
-			return BattleLayout.fighter(wildPos, spawn.Model:GetExtentsSize().Magnitude / 2, root.Position, math.max(ext.X, ext.Z) / 2)
+			-- Estilo de combate: à distância fica mais longe (mesma conta do cliente, Lib/FighterBrain).
+			local data = DataService.get(player)
+			local rec = data and data.Creatures[id]
+			local extra = if rec then Config.CombatStyles.def(rec.Species, rec.Stage).Range else 0
+			return BattleLayout.fighter(wildPos, spawn.Model:GetExtentsSize().Magnitude / 2, root.Position, math.max(ext.X, ext.Z) / 2, 0, extra)
 		end
 	end
 	return nil
@@ -317,6 +514,9 @@ local function stop(player: Player, reason: string, release: boolean)
 	b.Machine:destroy()
 	b.Trove:clean()
 	clearStatus(b)
+	clearTricks(b)
+	b.Team = {}
+	clearTeam(player)
 	if b.Slam then
 		SyncService.fxAll("ChargeCancelled", { SpawnId = b.SpawnId })
 	end
@@ -348,11 +548,12 @@ local BATTLE_STATES = {
 			SpawnService.setStunned(b.SpawnId, nil)
 			if spawn then
 				SpawnService.setHp(b.SpawnId, spawn.MaxHp * Cfg.RecoverTo)
-				setStrike(b.Player, spawn, t)
+				setStrike(b.Player, spawn, t + Cfg.BasicPeriod, Cfg.BasicPeriod)
 			end
 			b.NextSlam = t + 1
 			b.NextHit = t + Cfg.BasicPeriod
 			b.NextCounter = t + Cfg.CounterPeriod * 0.5
+			b.NextTrick = t + WT.RetryAfter
 			SyncService.fxAll("Recovered", { SpawnId = b.SpawnId })
 		end,
 	},
@@ -367,6 +568,7 @@ local BATTLE_STATES = {
 			b.FinishLeft = b.FinishTotal
 			b.Slam = nil
 			clearStatus(b)
+			clearTricks(b)
 			SpawnService.setStunned(b.SpawnId, b.Player)
 			SyncService.fxAll("Stunned", { UserId = b.Player.UserId, SpawnId = b.SpawnId, Duration = Cfg.StunDuration })
 		end,
@@ -410,6 +612,10 @@ local function hitWild(b: Battle, amount: number): (number, number)
 	if now() < b.Status.ShockUntil then
 		amount *= 1 + RX.ShockBonus
 	end
+	-- Selvagem Fortificado (artimanha do Guardião): leva menos de tudo.
+	if wildOn(b, "Fortify") then
+		amount *= 1 - WT.Values.Fortify
+	end
 	if spawn.Dummy then
 		-- Boneco: nunca atordoa nem cai; quando a vida esvazia, enche de novo (vida infinita).
 		-- A vida é de cada jogador: vai num atributo dele (DummyHP) e o cliente mostra no modelo.
@@ -423,7 +629,7 @@ local function hitWild(b: Battle, amount: number): (number, number)
 		b.Player:SetAttribute("DummyHP", math.ceil(hp))
 		return amount, shown
 	end
-	local threshold = spawn.MaxHp * Cfg.StunThreshold
+	local threshold = spawn.MaxHp * Cfg.stunThreshold(spawn.Rarity)
 	local before = spawn.Hp
 	local hp = math.max(before - amount, threshold)
 	SpawnService.setHp(b.SpawnId, hp)
@@ -462,6 +668,18 @@ local function consume(st: Status, state: string)
 	elseif state == "Crack" then st.VulnUntil = 0
 	elseif state == "Frozen" then st.FrozenUntil = 0 end
 end
+-- Passiva Raízes Famintas (caminho Silvestre): alvo Enraizado = o Runan cura parte do dano que causa.
+local function rootLeech(b: Battle, id: string, record: any, dealt: number)
+	local player = b.Player
+	if dealt <= 0 or now() >= b.Status.RootUntil or not TalentService.has(player, "HungryRoots") then
+		return
+	end
+	if TeamService.hp(player, id) <= 0 then
+		return
+	end
+	TeamService.heal(player, id, dealt * Config.Talents.Passives.HungryRoots.Leech / TeamService.maxHp(player, record))
+end
+
 local function react(b: Battle, element: string?, charge: number, power: number): number
 	local state = element and RX.States[element]
 	local spawn = SpawnService.get(b.SpawnId)
@@ -484,10 +702,13 @@ local function react(b: Battle, element: string?, charge: number, power: number)
 		if rx.PerStack then
 			burst += st.Poison * rx.PerStack * refHp
 		end
+		-- Catalisador (ramo Magia): reações mais fortes (explosão e multiplicador).
+		local catalyst = 1 + TalentService.bonus(player, "ReactionDamage")
+		burst *= catalyst
 		local stacks = st.Poison
 		consume(st, rx.Status)
 		local event: any = { SpawnId = b.SpawnId, UserId = player.UserId, Id = rid, Element = element }
-		if rx.Mult then mult = rx.Mult end
+		if rx.Mult then mult = 1 + (rx.Mult - 1) * catalyst end
 		if rx.Hold then hold(b, rx.Hold) end
 		if rx.Freeze then
 			if boss then
@@ -557,9 +778,14 @@ local function releaseBeam(player: Player)
 	b.Casting = 0
 	b.Cooldowns[beam.Slot] = now() + beam.Cooldown
 	b.NextHit = math.min(b.NextHit, now() + Cfg.SkillRecover + Cfg.BasicPeriod)
+	local spawn = SpawnService.get(b.SpawnId)
+	if spawn then setStrike(player, spawn, b.NextHit, Cfg.BasicPeriod) end
 	SyncService.fxAll("SkillInterrupted", { UserId = player.UserId, CreatureId = beam.CreatureId, SpawnId = b.SpawnId, Released = true })
 	pushState(player)
 end
+
+-- Espinhos do selvagem (artimanha): definida depois de hurtActive.
+local wildThorns: (player: Player, b: Battle, id: string, dealt: number) -> ()
 
 local function perform(player: Player, b: Battle, id: string, rec: any, skill: any, slot: number, windup: number)
 	local t = now()
@@ -577,7 +803,7 @@ local function perform(player: Player, b: Battle, id: string, rec: any, skill: a
 	b.NextHit = resume + Cfg.BasicPeriod
 	local spawn = SpawnService.get(b.SpawnId)
 	if spawn then
-		setStrike(player, spawn, resume)
+		setStrike(player, spawn, b.NextHit, Cfg.BasicPeriod)
 	end
 	local cast = {
 		UserId = player.UserId,
@@ -624,6 +850,7 @@ local function perform(player: Player, b: Battle, id: string, rec: any, skill: a
 						b.Cooldowns[slot]=now()+skill.Cooldown/Formulas.spdMult(record)
 						b.BeamReleased=nil
 						b.NextHit=now()+Cfg.SkillRecover+Cfg.BasicPeriod
+						setStrike(player, spawn, b.NextHit, Cfg.BasicPeriod)
 					end
 					pushState(player)
 					return
@@ -639,13 +866,39 @@ local function perform(player: Player, b: Battle, id: string, rec: any, skill: a
 			GrantShield = function(seconds)
 				b.ShieldUntil = now() + seconds
 			end,
+			GrantTeam = function(effect, seconds)
+				local t = now()
+				b.Team[effect] = extend(b.Team[effect] or 0, t, seconds)
+				if effect == "Inspire" then
+					-- Inspirar já adianta a próxima troca (é ela que aproveita o efeito).
+					b.NextSwap = math.min(b.NextSwap, t + math.max(0, b.NextSwap - t) * (1 - Classes.InspireSwap))
+				end
+			end,
 			Rng = rng,
 			ForceCrit = marked,
 		}, skill)
+		if result.Team then
+			showTeam(b)
+			payload.Team = result.Team
+			SyncService.fxAll("TeamBuff", { UserId = player.UserId, CreatureId = id, SpawnId = b.SpawnId, Effects = result.Team })
+		end
 		if marked then
 			b.Status.MarkUntil = 0
 			showStatus(b)
 			payload.MarkUsed = true
+		end
+		-- Energia Rúnica: poder Q/R/F conta UMA vez por uso (multi-acerto, zona e cura no tempo não somam).
+		-- Cura, escudo ou efeito de equipe na soltura já contam; dano/status contam no 1º contato.
+		local charged = slot < 1 or slot > Config.Skills.SlotCount
+		local function chargeOnce()
+			-- Só o Runan em campo carrega (zona que segue depois da troca não enche quem saiu).
+			if not charged and TeamService.active(player) == id then
+				charged = true
+				charge(player, b, id, Cfg.Awakening.Skill)
+			end
+		end
+		if result.Team or result.Healed > 0 or result.Shield then
+			chargeOnce()
 		end
 		payload.Crit = result.Crit
 		payload.Healed = math.floor(result.Healed + 0.5)
@@ -663,9 +916,11 @@ local function perform(player: Player, b: Battle, id: string, rec: any, skill: a
 		local elemMult, elemRel = versusWild(b, record)
 		payload.Element = elemRel
 		-- O elemento entra no poder: dano, veneno e detonar.
-		local boost = Magic.bonus(b,id)
+		-- Fortalecer (efeito de equipe) vale na hora da soltura.
+		local boost = Magic.bonus(b,id) * (1 + teamValue(b, "Empower"))
 		local power = Formulas.creaturePower(record) * boost * elemMult
 		local effects = result.Damage > 0 or skill.TeamHeal or skill.Poison or skill.Slow or skill.Root or skill.Vulnerable or skill.Mark
+			or skill.Weaken or skill.Stun or skill.Taunt
 		if effects then
 			-- Ramp: as parcelas crescem até a última valer (1 + Ramp) × a primeira; o total não muda.
 			local weights, total = {}, 0
@@ -684,7 +939,7 @@ local function perform(player: Player, b: Battle, id: string, rec: any, skill: a
 					event.Damage = 0
 					local landed, healedAny = false, false
 					if result.Damage > 0 and b.Machine:is("Fighting") then
-						local amount = result.Damage * boost * elemMult * weights[i] / total
+						local amount = result.Damage * boost * elemMult * weights[i] / total * foeDealMult(b)
 							* react(b, Formulas.elementOf(record), RX.Charge.Skill / hits, power)
 						if skill.Detonate and b.Status.Poison > 0 then
 							event.Detonated = b.Status.Poison
@@ -693,6 +948,8 @@ local function perform(player: Player, b: Battle, id: string, rec: any, skill: a
 							showStatus(b)
 						end
 						local dealt, shown = hitWild(b, amount)
+						rootLeech(b, id, record, dealt)
+						wildThorns(player, b, id, dealt)
 						if dealt > 0 then
 							landed = true
 							event.Damage = shown
@@ -721,6 +978,7 @@ local function perform(player: Player, b: Battle, id: string, rec: any, skill: a
 					end
 					if landed then
 						SyncService.fxAll("SkillUsed", event)
+						chargeOnce()
 					end
 					if beam and i == hits and b.Beam == beam then
 						b.Beam = nil
@@ -749,8 +1007,23 @@ local function enter(player: Player, b: Battle, id: string, prevId: string?, aut
 	local rec = data and data.Creatures[id]
 	TeamService.setActive(player, id)
 	b.Beam = nil
+	cleanseFoe(b, prevId) -- a troca limpa o que a artimanha do selvagem pôs no Runan
+	b.HitCount = 0 -- o estilo do básico (Config/CombatStyles) recomeça a sequência com quem entra
 	if not rec then
 		return
+	end
+	-- Inspirar (Suporte): quem entra já vem com as recargas pela metade; o efeito é consumido.
+	if teamOn(b, "Inspire") then
+		local t = now()
+		local cut = Classes.Effects.Inspire.Value
+		for slot, at in b.Cooldowns do
+			if at > t then
+				b.Cooldowns[slot] = t + (at - t) * (1 - cut)
+			end
+		end
+		b.Team.Inspire = 0
+		showTeam(b)
+		SyncService.fxAll("Inspired", { UserId = player.UserId, CreatureId = id })
 	end
 	local skill = Config.Skills.entranceFor(rec.Species)
 	local arrive = skill.Arrive or Cfg.EntranceLeap
@@ -777,9 +1050,25 @@ local function hurtActive(player: Player, b: Battle, amount: number)
 	if rec then
 		amount /= Formulas.defMult(rec)
 	end
+	-- Espinhos (efeito de equipe) devolve parte do dano ao selvagem. Fortificar e Enfraquecer já
+	-- entraram no valor (incomingMult), antes do número mostrado.
+	local reflect = amount * teamValue(b, "Thorns")
+	if reflect > 0 and b.Machine:is("Fighting") then
+		local dealt, shown = hitWild(b, reflect)
+		if dealt > 0 then
+			SyncService.fxAll("ThornsHit", { UserId = player.UserId, SpawnId = b.SpawnId, CreatureId = id, Damage = shown })
+		end
+	end
+	-- Levar dano carrega a Energia Rúnica (Guardião na frente também enche), com teto por golpe.
+	if rec then
+		local A = Cfg.Awakening
+		local percent = amount / math.max(1, TeamService.maxHp(player, rec)) * 100
+		charge(player, b, id, math.min(A.HurtCap, percent * A.HurtPerPercent))
+	end
 	if TeamService.damage(player, id, amount) > 0 then
 		return
 	end
+	b.Energy[id] = nil -- desmaiado perde a energia
 	SyncService.fxAll("CreatureFainted", { UserId = player.UserId, CreatureId = id })
 	local nextId = TeamService.firstAlive(player)
 	if nextId then
@@ -791,6 +1080,101 @@ local function hurtActive(player: Player, b: Battle, amount: number)
 		local spawn = SpawnService.get(b.SpawnId)
 		SyncService.notify(player, "n.teamFainted", { name = if spawn then spawn.Species else "?" }, "error")
 		stop(player, "Lost", true)
+	end
+end
+
+-- Espinhos do selvagem (artimanha do Guardião): parte do dano dos golpes do Runan volta para ele, um
+-- instante depois (os espinhos voam de volta). O Pulso do Domador e o veneno não ativam.
+function wildThorns(player: Player, b: Battle, id: string, dealt: number)
+	if dealt <= 0 or not wildOn(b, "Thorns") then
+		return
+	end
+	local amount = dealt * WT.Values.Thorns
+	b.Trove:delay(0.18, function()
+		if battles[player] ~= b or not b.Machine:is("Fighting") or TeamService.active(player) ~= id then
+			return
+		end
+		local before = TeamService.hp(player, id)
+		local data = DataService.get(player)
+		local rec = data and data.Creatures[id]
+		if before <= 0 or not rec then
+			return
+		end
+		local shown = math.ceil(before) - math.ceil(math.max(0, before - amount / Formulas.defMult(rec)))
+		SyncService.fxAll("WildThornsHit", { UserId = player.UserId, SpawnId = b.SpawnId, CreatureId = id, Damage = shown })
+		hurtActive(player, b, amount)
+		if battles[player] == b then
+			pushState(player)
+		end
+	end)
+end
+
+-- Solta o poder que estava em aviso. Ele mira o Runan que estava em campo no começo do aviso: se o
+-- jogador trocou, o golpe e o efeito no Runan erram ("escapou"); o escudo do Runan bloqueia os dois.
+local function resolveTrick(player: Player, b: Battle, spawn: any, trick: { Skill: string, At: number, CreatureId: string })
+	local def = WT.BySkill[trick.Skill]
+	local skill = Config.Skills.ById[trick.Skill]
+	if not def or not skill then
+		return
+	end
+	local t = now()
+	local id = trick.CreatureId
+	local data = DataService.get(player)
+	local rec = data and data.Creatures[id]
+	local onTarget = rec ~= nil and TeamService.active(player) == id and TeamService.hp(player, id) > 0
+	local blocked = onTarget and t < b.ShieldUntil
+	local event: { [string]: any } = {
+		SpawnId = b.SpawnId, UserId = player.UserId, CreatureId = id, Skill = trick.Skill,
+		Kind = skill.Kind, Heavy = skill.Heavy == true,
+	}
+	if def.Self then
+		b.Wild[def.Self] = extend(b.Wild[def.Self] or 0, t, WT.Duration)
+		event.Self = def.Self
+	end
+	if def.Heal and def.Heal > 0 then
+		b.HealLeft, b.HealNext, b.HealAmount = WT.HealTicks, t + 0.25, spawn.MaxHp * def.Heal / WT.HealTicks
+		event.Heal = true
+	end
+	if def.Hit or def.Foe then
+		if not onTarget then
+			event.Saved = true -- trocou a tempo
+		elseif blocked then
+			event.Blocked = true -- escudo do Runan (Casca Grossa, Casulo...)
+		end
+	end
+	local damage = 0
+	if def.Hit and onTarget and not blocked and rec then
+		local mult = fromWild(b, rec)
+		local base = (Cfg.WildSlamDamage[speciesRarity(spawn)] or 20) * spawn.Power
+		local mark = if foeOn(b, "Mark") then 1 + WT.Values.Mark else 1
+		damage = base * def.Hit * mult * incomingMult(b) * foeHurtMult(b) * mark
+		if mark > 1 then
+			b.Foe.Mark = nil
+			event.MarkUsed = true
+		end
+		local before = TeamService.hp(player, id)
+		event.Damage = math.ceil(before) - math.ceil(math.max(0, before - damage / Formulas.defMult(rec)))
+		local _, rel = fromWild(b, rec)
+		event.Element = rel
+	end
+	if def.Foe and onTarget and not blocked then
+		b.Foe[def.Foe] = extend(b.Foe[def.Foe] or 0, t, WT.FoeDuration)
+		event.Foe = def.Foe
+	elseif def.Foe then
+		event.FoeMissed = def.Foe
+	end
+	showTricks(b)
+	SyncService.fxAll("WildTrickUsed", event)
+	if damage > 0 then
+		-- Raio Drenante: o selvagem rouba parte do que causou.
+		if def.Drain and def.Drain > 0 then
+			local healed = math.min(spawn.MaxHp - spawn.Hp, damage * def.Drain)
+			if healed > 0 then
+				SpawnService.setHp(b.SpawnId, spawn.Hp + healed)
+				SyncService.fxAll("WildHeal", { SpawnId = b.SpawnId, UserId = player.UserId, Amount = math.max(1, math.floor(healed + 0.5)) })
+			end
+		end
+		hurtActive(player, b, damage)
 	end
 end
 
@@ -848,6 +1232,8 @@ local function begin(player: Player, spawnId: string, root: BasePart, ambush: bo
 		NextHit = t + Cfg.BasicPeriod,
 		NextCounter = t + Cfg.CounterPeriod * 0.5,
 		SlamCount = 0,
+		HitCount = 0,
+		Energy = {},
 		NextSlam = t + Cfg.FirstStrike,
 		Slam = nil,
 		ShieldUntil = 0,
@@ -858,14 +1244,25 @@ local function begin(player: Player, spawnId: string, root: BasePart, ambush: bo
 		LeashOut = 0,
 		LeashRadius = 0,
 		Status = newStatus(),
+		Team = {},
 		Beam = nil,
+		-- Poderes do selvagem: o kit da espécie; Orvalho (começo seguro), chefe e boneco não usam.
+		TrickKit = if spawn.Dummy or WT.OffZones[spawn.Zone or ""] then {} else WT.kitFor(Config.Skills.forSpecies(spawn.Species)),
+		TrickCd = {},
+		Trick = nil,
+		NextTrick = t + rng:NextNumber(WT.FirstAt[1], WT.FirstAt[2]),
+		Wild = {},
+		Foe = {},
+		HealLeft = 0,
+		HealNext = 0,
+		HealAmount = 0,
 		FinishLeft = 0,
 		FinishTotal = Cfg.FinishHits,
 		SpellCharge = 0,
 	}
 	b.Machine = StateMachine.new("Battle", BATTLE_STATES :: any, "Fighting", b)
 	battles[player] = b
-	setStrike(player, spawn, t)
+	setStrike(player, spawn, b.NextHit, Cfg.BasicPeriod)
 	TeamService.setActive(player, fighter)
 	TeamService.setInBattle(player, true)
 	player:SetAttribute("BattleTarget", spawnId)
@@ -880,7 +1277,8 @@ local function useSkill(player: Player, rawSlot: unknown)
 		releaseBeam(player)
 		return
 	end
-	local slot = if rawSlot == 1 or rawSlot == 2 or rawSlot == 3 then rawSlot :: number else nil
+	local awaken = Config.Skills.AwakeningSlot
+	local slot = if rawSlot == 1 or rawSlot == 2 or rawSlot == 3 or rawSlot == awaken then rawSlot :: number else nil
 	local b = battles[player]
 	local data = DataService.get(player)
 	local id = TeamService.active(player)
@@ -892,6 +1290,17 @@ local function useSkill(player: Player, rawSlot: unknown)
 		return
 	end
 	local t = now()
+	-- Despertar Rúnico (A3): sem recarga; sai com a Energia Rúnica cheia e zera a energia.
+	if slot == awaken then
+		local skill = Config.Skills.awakeningFor(rec.Species)
+		if not skill or t < b.Casting or (b.Energy[id] or 0) < Cfg.Awakening.Max then
+			return
+		end
+		b.Energy[id] = 0
+		local windup = (Cfg.SkillWindup[skill.Kind] or 0.6) + Cfg.HeavySkillExtra
+		perform(player, b, id, rec, skill, slot, windup)
+		return
+	end
 	if t < (b.Cooldowns[slot] or 0) or t < b.Casting then
 		return
 	end
@@ -931,8 +1340,9 @@ local function defeat(player: Player, b: Battle)
 	SyncService.push(player)
 	Events.CreatureDefeated:Fire(player, spawn.Species, spawn.Rarity, reward)
 	if not spawn.Dummy then
-		SpellBookService.rollShard(player, Formulas.elementOf({ Species = spawn.Species, Element = spawn.Variant }), spawn.Zone == "Crown", position)
+		SpellBookService.rollShard(player, Formulas.elementOf({ Species = spawn.Species, Element = spawn.Variant }), spawn.Zone == "Crown", position, spawn.Rarity)
 		require(script.Parent.LabService).onVictory(player, spawn.Rarity, spawn.Zone == "Crown")
+		require(script.Parent.EggService).onVictory(player, spawn.Species, spawn.Variant, spawn.Rarity, spawn.Zone == "Crown", position)
 	end
 	-- Eco Vital: quando a essência termina de entrar no Domador (~2 s, Lib/EssenceFx), cura o time.
 	local echo = TalentService.bonus(player, "EssenceHeal")
@@ -1032,14 +1442,25 @@ local function castSpell(player: Player, rawDir: unknown)
 		if finishing then
 			if now() >= fight.StunUntil then return end
 			fight.FinishLeft = math.max(0, fight.FinishLeft - 1)
-			local hp = spawn.MaxHp * Cfg.StunThreshold * fight.FinishLeft / fight.FinishTotal
+			local hp = spawn.MaxHp * Cfg.stunThreshold(spawn.Rarity) * fight.FinishLeft / fight.FinishTotal
 			shown = math.ceil(spawn.Hp) - math.ceil(hp)
 			SpawnService.setHp(id, hp)
 		else
-			local refHp = if spawn.Dummy then dummySpellHp() else spawn.MaxHp
-			local amount = math.max(S.MinDamage, refHp * (if spawn.Zone == "Crown" then Config.Runebark.SpellFraction else S.DamageFrac)) * (if charged then S.ChargedMultiplier * (1 + TalentService.bonus(player, "SparkCharged")) else 1)
-				* (1 + TalentService.bonus(player, "SparkDamage")) * Config.Spells.power(SpellBookService.level(player, "Pulse"), "Pulse")
+			-- Dano fixo (Config.Combat.Spell.Damage) × estrelas do Pulso × maestria × talentos; o chefe tem
+			-- o seu (Config.Runebark.SpellDamage).
+			local amount = (if spawn.Zone == "Crown" then Config.Runebark.SpellDamage else S.Damage) * (if charged then S.ChargedMultiplier * (1 + TalentService.bonus(player, "SparkCharged")) else 1)
+				* (1 + TalentService.bonus(player, "SpellDamage")) * Config.Spells.power(SpellBookService.level(player, "Pulse"), "Pulse")
+				* SpellBookService.starMult(player, "Pulse")
+			-- Passiva Combustão (caminho Ígneo): alvo Queimando (reação ou queima do Cometa) leva mais.
+			local burning = fight.Status.BurnUntil > now() or (fight.Magic ~= nil and fight.Magic.Burn ~= nil)
+			if burning and TalentService.has(player, "Combustion") then
+				amount *= 1 + Config.Talents.Passives.Combustion.Bonus
+			end
 			local dealt, loss = hitWild(fight, amount)
+			-- Passiva Pulso Arcano: o tiro carregado põe cargas Arcanas (eletriza; combina com a Faísca).
+			if dealt > 0 and charged and TalentService.has(player, "ArcanePulse") then
+				react(fight, "Arcane", Config.Talents.Passives.ArcanePulse.Charges, amount)
+			end
 			if dealt > 0 then
 				SpellBookService.addXp(player, "Pulse", Config.Spells.Mastery.PulseRate)
 			end
@@ -1201,8 +1622,31 @@ local function tickBattle(player: Player, b: Battle)
 			return
 		end
 	end
+	-- Cura da artimanha (Broto Curativo, Acorde): pulsos de 1 s.
+	if b.HealLeft > 0 and t >= b.HealNext then
+		b.HealLeft -= 1
+		b.HealNext += 1
+		local before = spawn.Hp
+		SpawnService.setHp(b.SpawnId, math.min(spawn.MaxHp, before + b.HealAmount))
+		local shown = math.ceil(spawn.Hp) - math.ceil(before)
+		if shown > 0 then
+			SyncService.fxAll("WildHeal", { SpawnId = b.SpawnId, UserId = player.UserId, Amount = shown })
+		end
+	end
+	local trickExpired = false
+	for _, list in { b.Wild, b.Foe } do
+		for effect, at in list do
+			if at > 0 and t >= at then
+				list[effect] = nil
+				trickExpired = true
+			end
+		end
+	end
+	if trickExpired then
+		showTricks(b)
+	end
 	local expired = false
-	for _, field in { "SlowUntil", "RootUntil", "VulnUntil", "MarkUntil", "WetUntil", "ShockUntil", "FrozenUntil" } do
+	for _, field in { "SlowUntil", "RootUntil", "VulnUntil", "MarkUntil", "WetUntil", "ShockUntil", "FrozenUntil", "WeakenUntil", "StunUntil", "TauntUntil" } do
 		local at = (st :: any)[field]
 		if at > 0 and t >= at then
 			(st :: any)[field] = 0
@@ -1212,21 +1656,47 @@ local function tickBattle(player: Player, b: Battle)
 	if expired then
 		showStatus(b)
 	end
+	local teamExpired = false
+	for effect, at in b.Team do
+		if at > 0 and t >= at then
+			b.Team[effect] = 0
+			teamExpired = true
+		end
+	end
+	if teamExpired then
+		showTeam(b)
+	end
 	local slowed = t < st.SlowUntil
-	local rooted = t < st.RootUntil or t < st.FrozenUntil
+	local rooted = t < st.RootUntil or t < st.FrozenUntil or t < st.StunUntil
+	local taunted = t < st.TauntUntil
 
 	-- Os botes seguem o relógio da luta. O dano médio por segundo continua sendo o poder da criatura.
 	local changed = false
-	if t >= b.NextHit then
+	if t >= b.NextHit and foeOn(b, "Root") then
+		-- Preso pela artimanha (Prisão): o básico para até soltar; os poderes continuam.
+		b.NextHit = b.Foe.Root
+		setStrike(player, spawn, b.NextHit, Cfg.BasicPeriod)
+	elseif t >= b.NextHit then
 		local boost, speed = Magic.bonus(b,id)
-		b.NextHit += Cfg.BasicPeriod / (speed * Formulas.spdMult(rec)) -- SPD (Config/Attributes)
+		boost *= 1 + teamValue(b, "Empower") -- Fortalecer
+		-- SPD (Config/Attributes) e Acelerar (efeito de equipe) encurtam o intervalo do básico.
+		-- Ritmo do estilo (Config/CombatStyles): intervalo e dano de cada golpe × rhythm, DPS igual.
+		local rhythm = Config.CombatStyles.rhythm(rec.Species)
+		local kind = Config.CombatStyles.kindAt(rec.Species, rec.Stage, b.HitCount + 1)
+		b.HitCount += 1
+		local period = Cfg.BasicPeriod * rhythm / (speed * Formulas.spdMult(rec) * (1 + teamValue(b, "Haste")))
+		b.NextHit += period
+		setStrike(player, spawn, b.NextHit, period, 2)
 		local crit = rng:NextNumber() < Cfg.CritChance
 		local elemMult, elemRel = versusWild(b, rec)
-		local rxMult = react(b, Formulas.elementOf(rec), RX.Charge.Basic, Formulas.creaturePower(rec) * boost * elemMult)
-		local dealt, shown = hitWild(b, Formulas.creaturePower(rec) * boost * elemMult * rxMult * Cfg.BasicPeriod * (if crit then Cfg.CritMultiplier else 1))
+		local rxMult = react(b, Formulas.elementOf(rec), RX.Charge.Basic * rhythm, Formulas.creaturePower(rec) * boost * elemMult)
+		local dealt, shown = hitWild(b, Formulas.creaturePower(rec) * boost * elemMult * rxMult * Cfg.BasicPeriod * rhythm * (if crit then Cfg.CritMultiplier else 1) * foeDealMult(b))
+		rootLeech(b, id, rec, dealt)
+		wildThorns(player, b, id, dealt)
 		if dealt > 0 then
 			SyncService.fxAll("BattleHit", { SpawnId = b.SpawnId, CreatureId = id, UserId = player.UserId,
-				Damage = shown, Crit = crit, Element = elemRel })
+				Damage = shown, Crit = crit, Element = elemRel, Kind = kind })
+			charge(player, b, id, Cfg.Awakening.Basic * rhythm)
 		end
 		if isStunned(b) then
 			return
@@ -1241,15 +1711,15 @@ local function tickBattle(player: Player, b: Battle)
 	local slamBase = if boss then 70 else (Cfg.WildSlamDamage[speciesRarity(spawn)] or 20) * spawn.Power
 	-- O selvagem mira a criatura que estava em campo ao iniciar o bote.
 	-- Uma troca, atordoamento ou fim da luta cancela aquele contato.
-	if not boss and not rooted and t >= b.NextCounter - Cfg.CounterWindup and not b.Slam and t + Cfg.CounterWindup < b.NextSlam then
-		b.NextCounter = t + Cfg.CounterWindup + Cfg.CounterPeriod * (if slowed then 1 + ST.SlowFactor else 1)
+	if not boss and not rooted and not b.Trick and t >= b.NextCounter - Cfg.CounterWindup and not b.Slam and t + Cfg.CounterWindup < b.NextSlam then
+		b.NextCounter = t + Cfg.CounterWindup + Cfg.CounterPeriod * (if slowed then 1 + ST.SlowFactor else 1) * wildPace(b)
 		local event = { UserId = player.UserId, SpawnId = b.SpawnId, CreatureId = id }
 		SyncService.fxAll("CounterStart", event)
 		b.Trove:delay(Cfg.CounterWindup, function()
 			if battles[player] ~= b or not b.Machine:is("Fighting") or TeamService.active(player) ~= id then return end
 			local before = TeamService.hp(player, id)
 			local elemMult, elemRel = fromWild(b, rec)
-			local amount = math.min(before, slamBase * elemMult * Cfg.WildChipFraction * Cfg.CounterPeriod)
+			local amount = math.min(before, slamBase * elemMult * Cfg.WildChipFraction * Cfg.CounterPeriod * incomingMult(b) * foeHurtMult(b))
 			if amount <= 0 then return end
 			SyncService.fxAll("CounterHit", {
 				UserId = player.UserId, SpawnId = b.SpawnId, CreatureId = id, Element = elemRel,
@@ -1258,6 +1728,44 @@ local function tickBattle(player: Player, b: Battle)
 			hurtActive(player, b, amount)
 			if battles[player] == b then pushState(player) end
 		end)
+	end
+
+	-- Artimanha (Config/WildTricks): aviso com o ícone do poder, depois o efeito. Nunca junto com o golpe
+	-- avisado: ela empurra o próximo golpe para depois dela.
+	local trick = b.Trick
+	if trick and t >= trick.At then
+		b.Trick = nil
+		resolveTrick(player, b, spawn, trick)
+		if battles[player] ~= b or isStunned(b) then
+			return
+		end
+		changed = true
+	elseif not trick and #b.TrickKit > 0 and not b.Slam and not rooted and t >= b.NextTrick then
+		-- Sorteia entre os poderes do kit que já recarregaram.
+		local ready = {}
+		for _, sid in b.TrickKit do
+			if t >= (b.TrickCd[sid] or 0) then
+				table.insert(ready, sid)
+			end
+		end
+		if #ready == 0 then
+			b.NextTrick = t + 1
+		else
+			local sid = ready[rng:NextInteger(1, #ready)]
+			local skill = Config.Skills.ById[sid]
+			local heavy = skill.Heavy == true
+			local windup = if heavy then WT.HeavyWindup else WT.Windup
+			local pace = if slowed then 1 + ST.SlowFactor else 1
+			b.TrickCd[sid] = t + windup + skill.Cooldown * WT.CooldownMult
+			b.Trick = { Skill = sid, At = t + windup, CreatureId = id }
+			b.NextTrick = t + windup + rng:NextNumber(WT.Gap[1], WT.Gap[2]) * pace
+			b.NextSlam = math.max(b.NextSlam, t + windup + WT.SlamGap)
+			b.NextCounter = math.max(b.NextCounter, t + windup + 0.3)
+			SyncService.fxAll("WildTrick", {
+				SpawnId = b.SpawnId, UserId = player.UserId, CreatureId = id, Skill = sid, Heavy = heavy,
+				Delay = windup, Impact = toServerTime(t + windup),
+			})
+		end
 	end
 
 	-- Golpe avisado: marca onde o jogador está; impacta depois do aviso.
@@ -1296,19 +1804,27 @@ local function tickBattle(player: Player, b: Battle)
 		end
 		local hit = tamerHit or petHit
 		local slamMult, slamRel = fromWild(b, rec)
+		-- Marcado (poder do selvagem): golpe no Runan marcado pesa mais; a marca se gasta.
+		local markMult = if slam.Marked and slam.OnCreature then 1 + WT.Values.Mark else 1
+		if slam.Marked and b.Foe.Mark then
+			b.Foe.Mark = nil
+			showTricks(b)
+		end
 		local damage = (if slam.Heavy then slamBase * 1.25 else slamBase) * (if slam.OnCreature then Cfg.SlamOnCreatureMultiplier else 1) * slamMult
+			* incomingMult(b) * foeHurtMult(b) * markMult
 		-- MVP: o golpe em área atinge "a criatura ativa e/ou o Domador".
 		local tamerDamage = 0
 		if tamerHit then
 			local Tamer = Config.Tamer
 			local power = if boss then .62 else spawn.Power
-			tamerDamage = math.round((Tamer.SlamDamage[speciesRarity(spawn)] or 14) * power * (if slam.Heavy then Tamer.HeavyMultiplier else 1))
+			tamerDamage = math.round((Tamer.SlamDamage[speciesRarity(spawn)] or 14) * power * (if slam.Heavy then Tamer.HeavyMultiplier else 1)
+				* incomingMult(b)) -- Fortificar protege o Domador também
 		end
 		local petHp = TeamService.hp(player, id)
 		local tamerHp = TamerService.hp(player)
 		SyncService.fxAll("WildImpact", {
 			SpawnId = b.SpawnId, UserId = player.UserId, Position = slam.Position, Radius = slam.Radius,
-			Move = slam.Move, Branches = slam.Branches, Heavy = slam.Heavy,
+			Move = slam.Move, Branches = slam.Branches, Heavy = slam.Heavy, Marked = slam.Marked,
 			Hit = hit, PetHit = petHit, TamerHit = tamerHit, OnCreature = slam.OnCreature,
 			Saved = slam.OnCreature and slam.CreatureId ~= id,
 			Blocked = blocked, Dodged = dodged, CreatureId = id, Element = if petHit then slamRel else nil,
@@ -1339,7 +1855,11 @@ local function tickBattle(player: Player, b: Battle)
 			if slowed then
 				windup *= 1 + ST.SlowWindup
 			end
-			local spot = if move == "Crush" or (not boss and rng:NextNumber() >= Cfg.SlamOnTamerChance) then fighterSpot(player, b, id, root) else nil
+			-- Provocado (Guardião): mira sempre o Runan em campo, nunca o Domador. A Marca do selvagem não
+			-- muda o alvo: só pesa se o golpe for no Runan.
+			local marked = foeOn(b, "Mark")
+			local spot = if move == "Crush" or taunted or (not boss and rng:NextNumber() >= Cfg.SlamOnTamerChance)
+				then fighterSpot(player, b, id, root) else nil
 			local onCreature = spot ~= nil
 			local aim = spot or root.Position
 			local ground = SpawnService.groundAt(aim) or aim - Vector3.yAxis * 3
@@ -1353,7 +1873,7 @@ local function tickBattle(player: Player, b: Battle)
 					branches = {ground+side*13,ground-side*13}
 				end
 			end
-			b.NextSlam = t + (if boss then (if enraged then 3 else 3.9) else Cfg.SlamInterval) * (if slowed then 1 + ST.SlowFactor else 1)
+			b.NextSlam = t + (if boss then (if enraged then 3 else 3.9) else Cfg.SlamInterval) * (if slowed then 1 + ST.SlowFactor else 1) * wildPace(b)
 			if not boss and player.Character then
 				local from = spawn.Model:GetPivot().Position + Vector3.yAxis * spawn.Model:GetExtentsSize().Y*.8
 				local wall = castWorld(player.Character,from,ground+Vector3.yAxis*.5-from)
@@ -1369,11 +1889,12 @@ local function tickBattle(player: Player, b: Battle)
 					return
 				end
 			end
-			b.Slam = { Windup = windup, Move = move, Branches = branches, Position = ground, At = t + windup, Radius = radius, Heavy = heavy, OnCreature = onCreature, CreatureId = id }
+			b.Slam = { Windup = windup, Move = move, Branches = branches, Position = ground, At = t + windup, Radius = radius, Heavy = heavy, OnCreature = onCreature, CreatureId = id, Marked = marked and onCreature }
 			changed = true
 			SyncService.fxAll("WildCharge", {
 				SpawnId = b.SpawnId, UserId = player.UserId, Position = ground, OnCreature = onCreature, CreatureId = id,
 				Move = move, Branches = branches, Radius = radius, Delay = windup, Impact = toServerTime(t + windup), Heavy = heavy,
+				Marked = marked and onCreature,
 			})
 		end
 	end

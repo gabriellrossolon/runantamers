@@ -174,6 +174,7 @@ local PFX = {
 	},
 }
 Juice.PFX = PFX
+Juice.TEX = TEX
 
 local function anchor(position: Vector3): Attachment
 	local a = Instance.new("Attachment")

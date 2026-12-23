@@ -17,18 +17,18 @@ Levels.HpPerLevel = 0.05
 
 -- Faixas de nível dos selvagens: sub-bioma (Config.ForestZones) primeiro, depois bioma.
 Levels.Zones = {
-	Dew = { 1, 5 }, -- Orvalho: começo
-	Amber = { 5, 11 }, -- Âmbar
-	Moon = { 10, 17 }, -- Lua
-	-- Anel externo (20/12/2026). PROVISÓRIO.
-	Falls = { 6, 12 },
-	Fen = { 6, 12 },
-	Bloom = { 7, 13 },
-	Caps = { 10, 16 },
-	Gorge = { 12, 18 },
-	Ruins = { 12, 18 },
-	Hollow = { 14, 20 },
-	Peaks = { 14, 20 },
+	-- 22/12/2026: em degraus pela distância do portal (borda sul) até o chefe (ponta norte). PROVISÓRIO.
+	Bloom = { 1, 4 }, -- Cerejeiras: em volta do portal
+	Fen = { 4, 8 }, -- Brejo
+	Peaks = { 4, 8 }, -- Pinheiral
+	Dew = { 6, 10 }, -- Orvalho (miolo)
+	Amber = { 9, 13 },
+	Moon = { 9, 13 },
+	Falls = { 10, 15 },
+	Caps = { 10, 15 },
+	Gorge = { 14, 19 },
+	Hollow = { 14, 19 },
+	Ruins = { 14, 19 },
 	Crown = { 20, 20 }, -- miniboss Runebark
 } :: { [string]: { number } }
 

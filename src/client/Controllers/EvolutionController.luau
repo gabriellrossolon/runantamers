@@ -18,7 +18,8 @@ local Shared = game:GetService("ReplicatedStorage").Shared
 local Config = require(Shared.Config)
 local Net = require(Shared.Net)
 local Locale = require(Shared.Locale)
-local CreatureVisual = require(Shared.CreatureVisual)
+local CreatureVisual = require(script.Parent.Parent.Lib.CreatureVisual)
+local FormFx = require(script.Parent.Parent.Lib.FormFx)
 local Theme = require(script.Parent.Parent.UI.Theme)
 local Build = require(script.Parent.Parent.UI.Build)
 local Audio = require(script.Parent.Parent.Lib.Audio)
@@ -265,7 +266,8 @@ local function playCinema(payload: any)
 	local _, oldSize = old:GetBoundingBox()
 	local h = math.max(newSize.Y, oldSize.Y, 2)
 	local center = base.Position + Vector3.yAxis * h * 0.5
-	local dist = math.max(7, h * 1.9)
+	local span = math.max(newSize.X, newSize.Z, oldSize.X, oldSize.Z)
+	local dist = math.max(7, h * 1.95, span * 1.32)
 
 	-- Luz própria na criatura (o mundo vai escurecer).
 	local lamp = Instance.new("Part")
@@ -367,11 +369,11 @@ local function playCinema(payload: any)
 
 	-- Câmera + tremor da criatura num laço só.
 	local prevType = camera.CameraType
-	local prevFov = camera.FieldOfView
+	Juice.fovHold(70)
 	camera.CameraType = Enum.CameraType.Scriptable
 	table.insert(cleanup, function()
 		camera.CameraType = if prevType == Enum.CameraType.Scriptable then Enum.CameraType.Custom else prevType
-		camera.FieldOfView = prevFov
+		Juice.fovHold(nil)
 	end)
 	local facing = base.LookVector
 	local t0 = os.clock()
@@ -384,12 +386,15 @@ local function playCinema(payload: any)
 		local t = os.clock() - t0
 		local approach = 1 - (1 - math.min(1, t / 1.6)) ^ 3
 		orbit += dt * (0.1 + push * 0.25)
-		local dir = (CFrame.Angles(0, orbit + 1.15, 0) * CFrame.new(Vector3.zero, facing)).LookVector
+		-- A órbita desacelera em três quartos de frente. Evita terminar
+		-- atrás do Runan ou atravessar o Domador ao voltar do clarão.
+		local angle = .52 + .63*math.exp(-orbit)
+		local dir = CFrame.Angles(0,angle,0):VectorToWorldSpace(facing)
 		local d = dist * (1.6 - 0.6 * approach) * (1 - 0.22 * push)
 		local pos = center + dir * d + Vector3.yAxis * (h * 0.3 + 1.2)
 		local jitter = if camShake > 0 then Vector3.new(math.random() - 0.5, math.random() - 0.5, 0) * camShake else Vector3.zero
-		camera.CFrame = CFrame.lookAt(pos, center) * CFrame.new(jitter)
-		camera.FieldOfView += (fov - camera.FieldOfView) * math.min(1, dt * 6)
+		camera.CFrame = CFrame.lookAt(pos, center + Vector3.yAxis*h*.105) * CFrame.new(jitter)
+		Juice.fovHold(fov)
 		local off = if tremble > 0 then CFrame.new((math.random() - 0.5) * tremble, 0, (math.random() - 0.5) * tremble) else CFrame.identity
 		old:PivotTo(base * off)
 		new:PivotTo(base * off)
@@ -415,6 +420,7 @@ local function playCinema(payload: any)
 		old.Parent = nil
 		new:ScaleTo(newScale)
 		new.Parent = fx
+		FormFx.preview(new)
 		tremble, camShake, push, fov = 0, 0, 0.35, 62
 		motes.Rate = 0
 		newH.FillTransparency, newH.OutlineTransparency = 0, 0

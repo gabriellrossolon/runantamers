@@ -34,8 +34,9 @@ export type Data = {
 	Stats: { [string]: number },
 	Settings: { [string]: any },
 	Tamer: { Level: number, Xp: number }, -- nível do Domador (Config.Levels.Tamer)
-	Grimoire: { Known: {[string]: boolean}, Slots: {string}, Shards: {[string]: number}, Mastery: {[string]: number} },
+	Grimoire: { Known: {[string]: boolean}, Slots: {string}, Shards: {[string]: number}, Mastery: {[string]: number}, Stars: {[string]: number} },
 	Talents: { [string]: number }, -- nó da árvore (Config.Talents) -> posto
+	Eggs: any, -- Config.Eggs.restore: bolsa, incubadoras, ninhos, tipos já chocados
 	LastOnline: number,
 	ProcessedReceipts: { [string]: boolean },
 	Session: any,
@@ -84,10 +85,11 @@ local function defaults(): Data
 		Equipped = {},
 		Bestiary = {},
 		Stats = { Captures = 0, Defeats = 0, TotalGold = 0, Fed = 0, Sold = 0, Bought = 0, Fusions = 0 },
-		Settings = { Language = "", Shake = true, Flash = true, Sfx = true, Music = true, MouseLook = true, TipTeam = false },
+		Settings = { Language = "", Shake = true, Flash = true, Sfx = true, Music = true, MouseLock = false, TipTeam = false },
 		Tamer = { Level = 1, Xp = 0 },
 		Talents = {},
 		Grimoire = Config.Spells.restore(nil),
+		Eggs = Config.Eggs.restore(nil),
 		LastOnline = 0,
 		ProcessedReceipts = {},
 		Session = nil,
@@ -191,6 +193,8 @@ local function migrate(raw: any): Data
 			end
 		end
 	end
+	-- 22/12/2026: "MouseLook" (ligado por padrão) virou "MouseLock" (desligado por padrão: câmera do Roblox).
+	data.Settings.MouseLook = nil
 
 	data.Gold = math.floor(amount(data.Gold))
 	if type(data.Food) ~= "table" then
@@ -321,12 +325,16 @@ local function migrate(raw: any): Data
 			end
 		end
 	end
+	-- v12 (21/12/2026): árvore refeita (caminhos elementais, ramo Magia novo). Todos os pontos voltam.
+	if (tonumber(data.Version) or 0) < 12 then
+		talents = {}
+	end
 	-- Ao mudar de ramo, um posto não pode pagar o próprio requisito.
 	-- Pontos removidos ficam livres, pois o total vem do nível do Domador.
 	local valid = {} :: { [string]: number }
-	for tier, need in Config.Talents.TierPoints do
+	for tier = 1, 3 do
 		for _, node in Config.Talents.Nodes do
-			if node.Tier == tier and talents[node.Id] and Config.Talents.spent(valid, node.Branch) >= need then
+			if node.Tier == tier and talents[node.Id] and Config.Talents.spent(valid, node.Branch) >= Config.Talents.tierNeed(node.Branch, tier) then
 				valid[node.Id] = talents[node.Id]
 			end
 		end
@@ -337,6 +345,20 @@ local function migrate(raw: any): Data
 	end
 	data.Talents = talents
 	data.Grimoire = Config.Spells.restore(data.Grimoire)
+	-- v13 (22/12/2026): Rework dos Ovos. O ovo do Ancião que estava "na bolsa" vira um Ovo do Domador na
+	-- bolsa nova (a menos que já esteja numa incubadora).
+	data.Eggs = Config.Eggs.restore(data.Eggs)
+	if data.Starter == "Egg" and not data.Eggs.Bag.Starter then
+		local incubating = false
+		for _, slot in data.Eggs.Slots do
+			if slot.Type == "Starter" then
+				incubating = true
+			end
+		end
+		if not incubating then
+			data.Eggs.Bag.Starter = 1
+		end
+	end
 	data.Version = DataCfg.SchemaVersion
 	return data :: Data
 end

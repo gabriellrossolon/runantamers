@@ -14,6 +14,7 @@ local Commands=require(script.Parent.Parent.Lib.Commands)
 local Audio=require(script.Parent.Parent.Lib.Audio)
 local Rune=require(UI.RuneView)
 local Effects=require(script.Parent.Parent.Lib.GrimoireFx)
+local StarFx=require(script.Parent.Parent.Lib.StarFx)
 local Book={}
 local panel:Panel.Panel
 local lesson=false
@@ -36,7 +37,8 @@ local function description(id:string,level:number):string
 	end
 	local key="magic.desc."..id
 	if Spells.form(level,id,"Team",false) and Locale.t(key..".team")~=key..".team" then key..=".team" end
-	local power=Spells.power(level,id)
+	-- Cura/reforço mostrados já com as estrelas da magia.
+	local power=Spells.power(level,id)*Spells.starMult(Spells.starsOf(State.data and State.data.Grimoire,id),id)
 	local heal=100*power*Spells.form(level,id,"Heal",1)
 	return Locale.t(key,{
 		duration=number((def.Duration or 0)+Spells.form(level,id,"Duration",0)),
@@ -54,7 +56,7 @@ local function draw()
 	local old=body:FindFirstChild("Pages")
 	local key={selected,tostring(lesson),Locale.language,table.concat(book.Slots,",")}
 	for _,id in Spells.Order do
-		table.insert(key,id.."/"..tostring(book.Known[id]).."/"..tostring((book.Shards or {})[id]).."/"..tostring((book.Mastery or {})[id]))
+		table.insert(key,id.."/"..tostring(book.Known[id]).."/"..tostring((book.Shards or {})[id]).."/"..tostring((book.Mastery or {})[id]).."/"..Spells.starsOf(book,id))
 	end
 	local signature=table.concat(key,"|")
 	if old and signature==lastView then return end
@@ -100,8 +102,11 @@ local function draw()
 			text(btn,t("magic.slot",{n=slot}),.79,.1,.17,.32,14,Theme.Gold)
 		end
 		if learned then
-			Rune.pips(btn,lv,.29,.708,.51,.146)
-			text(btn,tostring(lv),.82,.55,.12,.31,16,Theme.Gold)
+			Rune.pips(btn,lv,.29,.708,.43,.146)
+			-- Estrelas da magia (Config.Spells.Stars), na cor do patamar.
+			local starLabel=text(btn,StarFx.rich(Spells.starsOf(book,id)),.74,.54,.24,.36,16,Theme.Gold)
+			starLabel.RichText=true
+			starLabel.TextXAlignment=Enum.TextXAlignment.Right
 		else
 			Rune.bar(btn,.3,.678,.39,.08,color,lit/math.max(parts,1))
 			text(btn,lit.."/"..parts,.72,.53,.24,.34,15,if lit==parts then Theme.Gold else color)
@@ -123,6 +128,25 @@ local function draw()
 		Build.gradient(def.Color:Lerp(Theme.BgDark,.72),Theme.BgDark)})
 	local seal=Rune.rune(info,selected,.5,.14,.27,.27,have,if known then 0 else need)
 	Build.pop(seal,.16)
+	-- Estrelas (aprendida): ao lado do selo, o patamar e quanto falta para a próxima.
+	local stars=Spells.starsOf(book,selected)
+	local cost=if known then Spells.nextCost(stars) else nil
+	local ownShards=shards[selected] or 0
+	if known then
+		local starLine=text(info,StarFx.rich(stars,Spells.Stars.Max),.03,.03,.32,.085,22,Theme.Gold)
+		starLine.RichText=true
+		local mult=Spells.starMult(stars,selected)
+		local multText=tostring(math.round(mult*100)/100)
+		if Locale.language=="pt" then multText=multText:gsub("%.",",") end
+		text(info,t("magic.starPower",{n=multText}),.03,.115,.32,.06,14,Theme.TextDim)
+		local progress=if cost then t("magic.ascendCost",{s=math.min(ownShards,cost.Shards).."/"..cost.Shards,g=cost.Gold}) else t("magic.starMax")
+		local ready=cost~=nil and ownShards>=cost.Shards
+		text(info,progress,.65,.03,.33,.085,14,if ready then Theme.Good else def.Color)
+		if cost then
+			Rune.bar(info,.67,.125,.29,.018,if ready then Theme.Gold else def.Color,math.min(1,ownShards/cost.Shards))
+			if ready and not lesson then text(info,t("magic.starHint"),.65,.15,.33,.06,13,Theme.Gold) end
+		end
+	end
 	text(info,t("magic."..selected),.04,.275,.92,.093,26,Theme.Text)
 	local kind=if selected=="Pulse" then t("magic.neutral") elseif def.Element then t("el."..def.Element) else t("magic.support")
 	text(info,kind.."   •   "..(if selected=="Pulse" then t("battle.hold") else t("magic.cool",{n=math.max(1,def.Cooldown+Spells.form(level,selected,"Cooldown",0))})),.025,.373,.95,.063,16,def.Color)
@@ -175,11 +199,21 @@ local function draw()
 			end
 		end)
 	else
+		-- Perto da Lyra, com estrela por subir: M1, M2 e Ascender lado a lado.
+		local ascend=lesson and cost~=nil
+		local width,step=if ascend then .3 else .45,if ascend then .318 else .48
 		for slot=1,2 do
 			local active=book.Slots[slot]==selected
 			Build.button({Name="Slot"..slot,Text=(if active then "✓ " else "")..t("magic.slot",{n=slot}),
-				Position=UDim2.fromScale(.035+(slot-1)*.48,.795),Size=UDim2.fromScale(.45,.167),Color=if active then Theme.Good else Theme.Info,Parent=info},function()
+				Position=UDim2.fromScale(.035+(slot-1)*step,.795),Size=UDim2.fromScale(width,.167),Color=if active then Theme.Good else Theme.Info,Parent=info},function()
 				if not active then Commands.grimoire(selected,slot) end
+			end)
+		end
+		if ascend and cost then
+			local affordable=ownShards>=cost.Shards and (State.data.Gold or 0)>=cost.Gold
+			Build.button({Name="Ascend",Text=t("magic.ascend").." ★"..(stars+1),Position=UDim2.fromScale(.035+2*step,.795),
+				Size=UDim2.fromScale(width,.167),Color=if affordable then Theme.Gold else Theme.Locked,Parent=info},function()
+				Commands.grimoire(selected,3)
 			end)
 		end
 	end
@@ -215,13 +249,15 @@ function Book.Init()
 	end)
 end
 local function onFx(name:string,payload:any)
-	if name~="ShardFound" and name~="MasteryUp" and name~="SpellLearned" then return end
+	if name~="ShardFound" and name~="MasteryUp" and name~="SpellLearned" and name~="SpellAscended" then return end
 	if type(payload)~="table" or not Spells.Defs[payload.Id] then return end
 	local id=payload.Id
 	if name=="ShardFound" and type(payload.Have)=="number" and type(payload.Need)=="number" and payload.Need>0 then
-		Effects.shard(id,payload.Have,payload.Need,if typeof(payload.Position)=="Vector3" then payload.Position else nil)
+		Effects.shard(id,payload.Have,payload.Need,if typeof(payload.Position)=="Vector3" then payload.Position else nil,payload.Star==true,tonumber(payload.Count))
 	elseif name=="MasteryUp" and type(payload.Level)=="number" then
 		Effects.mastery(id,payload.Level,payload.Form==true)
+	elseif name=="SpellAscended" and type(payload.Stars)=="number" then
+		Effects.ascended(id,payload.Stars,if panel.IsOpen and selected==id then panel.Body else nil)
 	elseif name=="SpellLearned" then
 		Effects.learned(id,if panel.IsOpen and selected==id then panel.Body else nil)
 	end

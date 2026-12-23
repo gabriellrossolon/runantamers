@@ -12,11 +12,13 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Locale = require(Shared.Locale)
+local Config = require(Shared.Config)
 local Theme = require(script.Parent.Parent.UI.Theme)
 local Build = require(script.Parent.Parent.UI.Build)
 local HudLayout = require(script.Parent.Parent.UI.HudLayout)
 local Input = game:GetService("UserInputService")
 local Art = require(script.Parent.Parent.UI.Art)
+local EggView = require(script.Parent.Parent.UI.EggView)
 local Audio = require(script.Parent.Parent.Lib.Audio)
 local Juice = require(script.Parent.Parent.Lib.Juice)
 local StateController = require(script.Parent.StateController)
@@ -54,15 +56,13 @@ local lastResult = "" -- "Tamed" | "Defeated": fala final do Ancião
 --   3 FIGHT vencer o primeiro Runan (domar OU finalizar)
 local GIFT, EGG, FIGHT = 1, 2, 3
 local STEPS = 3
--- Tutorial opcional (dono, 20/12/2026): domou com o time cheio → convite para aprender a montar o
--- time. Aceitou: trilha até o Bento, ele explica e abre o Estábulo com o guia. Visto/recusado fica
+-- Tutorial opcional (dono, 20/12/2026): domou com o time cheio → aprende a montar o
+-- time. Começa sozinho (22/12): trilha até o Bento, ele explica e abre o Estábulo com o guia. Visto fica
 -- salvo em Settings.TipTeam e não volta.
 local TEAM = 4
 local BENTO_TALK_DISTANCE = 11
 local teamQuest: string? = nil -- id do Runan novo que o guia vai mostrar
 local bentoTalked = false
-local offer: Frame
-local offering = false
 local apply: (step: number, data: any, previous: any) -> () -- definida mais abaixo
 local function stepKey(step: number): string
 	return if step == GIFT then "tut.elder" elseif step == EGG then "tut.egg" elseif step == TEAM then "tut.team" else "tut.1"
@@ -89,15 +89,6 @@ local function forest(): Instance?
 	return workspace.World.Biomes:FindFirstChild("Forest")
 end
 
-local function inForest(position: Vector3): boolean
-	local f = forest()
-	local ground = f and f:FindFirstChild("Ground") :: BasePart?
-	if not ground then
-		return false
-	end
-	local p = ground.CFrame:PointToObjectSpace(position)
-	return math.abs(p.X) < ground.Size.X / 2 and math.abs(p.Z) < ground.Size.Z / 2
-end
 
 local function nearestFreeCreature(position: Vector3): BasePart?
 	local best: BasePart? = nil
@@ -129,19 +120,24 @@ local function resolve(step: number, position: Vector3): (BasePart?, string)
 		local m = elder()
 		return m and m:FindFirstChild("HumanoidRootPart") :: BasePart?, "tut.elder"
 	elseif step == EGG then
-		local hub = workspace.World:FindFirstChild("Hub")
-		local altar = hub and hub:FindFirstChild("Altar", true)
-		local part = altar and (if altar:IsA("BasePart") then altar else altar:FindFirstChildWhichIsA("BasePart", true))
-		return part :: BasePart?, "tut.egg"
+		-- Incubadora I do Incubatório Rúnico (tag Incubator, Slot 1). Já incubando: "espere chocar".
+		local part: BasePart? = nil
+		for _, inc in CollectionService:GetTagged(Config.Eggs.Incubators.Tag) do
+			if inc:IsA("Model") and inc:GetAttribute("Slot") == 1 and inc:IsDescendantOf(workspace) then
+				part = inc.PrimaryPart or inc:FindFirstChildWhichIsA("BasePart", true)
+			end
+		end
+		local data = StateController.data
+		local slot = data and data.Eggs and data.Eggs.Slots["1"]
+		return part, if slot and slot.Type == "Starter" then "tut.hatch" else "tut.egg"
 	elseif step == FIGHT and localPlayer:GetAttribute("World") ~= "Forest" then
 		local portal = workspace.World:FindFirstChild("Portal_Forest", true)
 		return portal and portal:FindFirstChild("Gate") :: BasePart?, "tut.0"
 	elseif step == FIGHT then
-		if inForest(position) then
-			local creature = nearestFreeCreature(position)
-			if creature then
-				return creature, "tut.1b"
-			end
+		-- O portal deixa o jogador nas Cerejeiras, cercado de Runans fracos: aponta o mais perto.
+		local creature = nearestFreeCreature(position)
+		if creature then
+			return creature, "tut.1b"
 		end
 		local f = forest()
 		return f and f:FindFirstChild("GateTop") :: BasePart?, "tut.1"
@@ -183,14 +179,12 @@ local function giveEggFx()
 	local crystal = m and m:FindFirstChild("RuneCrystal") :: BasePart?
 	local character = localPlayer.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local template = game:GetService("ReplicatedStorage"):FindFirstChild("Assets")
-		and game:GetService("ReplicatedStorage").Assets:FindFirstChild("StarterEgg")
-	if not crystal or not root or not template then
+	local egg = EggView.clone("Starter")
+	if not crystal or not root or not egg then
 		return
 	end
 	Juice.burst(crystal.Position, Color3.fromRGB(150, 235, 255), 22, "star", 1.2)
 	Audio.play("EggShimmer", { volume = 0.7, pitch = 1.1 })
-	local egg = (template :: Model):Clone()
 	egg.Parent = Juice.folder()
 	local from = crystal.Position
 	local start = os.clock()
@@ -264,41 +258,14 @@ function TutorialController.teamGuide()
 	end
 end
 
-local function hideOffer(accepted: boolean, newId: string?)
-	if not offering then return end
-	offering = false
-	local t = TweenService:Create(Build.scaleOf(offer), Theme.Ease.In, { Scale = 0 })
-	t.Completed:Once(function() if not offering then offer.Visible = false end end)
-	t:Play()
-	if accepted and newId then
-		teamQuest = newId
-		bentoTalked = false
-		Audio.play("Sparkle", { pitch = 1.1 })
-		local data = StateController.data
-		if data then apply(stepFor(data), data, nil) end
-	elseif not accepted then
-		Commands.setSetting("TipTeam", true) -- "Agora não": não pergunta de novo
-	end
-end
-
-local function showOffer(newId: string, name: string)
-	if offering or teamQuest then return end
-	offering = true
-	local text = offer:FindFirstChild("Text", true) :: TextLabel
-	text.Text = Locale.t("tut.team.offer.text", { name = name })
-	offer:SetAttribute("NewId", newId)
-	offer.Visible = true
-	local s = Build.scaleOf(offer)
-	s.Scale = 0.4
-	TweenService:Create(s, Theme.Ease.Pop, { Scale = 1 }):Play()
-	Audio.play("Notify", { pitch = 1.1 })
-	-- Ignorou: some sozinho e pode aparecer na próxima vez.
-	task.delay(20, function()
-		if offering and offer:GetAttribute("NewId") == newId then
-			offering = false
-			offer.Visible = false
-		end
-	end)
+-- Domou com o time cheio: o tutorial do time começa sozinho (dono, 22/12/2026: sem convite).
+local function startTeamQuest(newId: string)
+	if teamQuest then return end
+	teamQuest = newId
+	bentoTalked = false
+	Audio.play("Sparkle", { pitch = 1.1 })
+	local data = StateController.data
+	if data then apply(stepFor(data), data, nil) end
 end
 
 -- Dicas da luta (o banner some na luta): balão do Ancião na hora certa, uma vez cada.
@@ -435,29 +402,6 @@ function TutorialController.Init()
 		MaxTextSize = 17,
 		Parent = banner,
 	})
-
-	-- Convite do tutorial do time (topo da tela, fora do caminho da luta).
-	offer = Build.new("Frame", {
-		Name = "TeamOffer", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 86),
-		Size = UDim2.fromOffset(440, 150), BackgroundTransparency = 1, Visible = false, Parent = gui,
-	})
-	Art.frame("Panel", { Name = "Skin", ZIndex = 0, Parent = offer }, 0.2)
-	Art.icon("Barn", { Position = UDim2.fromOffset(16, 18), Size = UDim2.fromOffset(62, 62), ZIndex = 2, Parent = offer })
-	Build.text({ Name = "Title", Position = UDim2.fromOffset(88, 14), Size = UDim2.new(1, -104, 0, 28),
-		Text = Locale.t("tut.team.offer.title"), TextColor3 = Theme.Gold, MaxTextSize = 24,
-		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2, Parent = offer })
-	Build.text({ Name = "Text", Position = UDim2.fromOffset(88, 42), Size = UDim2.new(1, -104, 0, 44), Text = "",
-		TextColor3 = Theme.Text, MaxTextSize = 16, TextWrapped = true, Font = Theme.FontBody,
-		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2, Parent = offer })
-	local yes = Build.button({ Name = "Yes", Size = UDim2.fromOffset(190, 46), Position = UDim2.new(0.5, -196, 1, -58),
-		Text = Locale.t("tut.team.yes"), Color = Theme.Good, TextSize = 20, Parent = offer }, function()
-		hideOffer(true, offer:GetAttribute("NewId"))
-	end)
-	local no = Build.button({ Name = "No", Size = UDim2.fromOffset(170, 46), Position = UDim2.new(0.5, 6, 1, -58),
-		Text = Locale.t("tut.team.no"), Color = Theme.Locked, TextSize = 18, Parent = offer }, function()
-		hideOffer(false)
-	end)
-	yes.ZIndex, no.ZIndex = 3, 3
 
 	marker = Build.new("BillboardGui", {
 		Name = "TutorialMarker",
@@ -596,16 +540,15 @@ function TutorialController.Start()
 	StateController.Changed:Connect(function(data, previous)
 		apply(stepFor(data), data, previous)
 		-- Domou com o time cheio (o novo não entrou no time) e ainda não viu o tutorial do time.
-		if not previous or data.Settings.TipTeam or teamQuest or offering or stepFor(data) ~= 0 then return end
+		if not previous or data.Settings.TipTeam or teamQuest or stepFor(data) ~= 0 then return end
 		if (data.Stats.Captures or 0) <= (previous.Stats.Captures or 0) then return end
-		for id, rec in data.Creatures do
+		for id in data.Creatures do
 			if not previous.Creatures[id] and not table.find(data.Equipped, id) then
-				local name = require(script.Parent.Parent.Lib.VariantFx).name(rec.Species, rec.Element)
 				task.spawn(function()
 					-- Depois da revelação da captura e do toast.
 					repeat task.wait(0.3) until not localPlayer:GetAttribute("Cinema") and not localPlayer:GetAttribute("BattleTarget")
 					task.wait(3.5)
-					showOffer(id, name)
+					startTeamQuest(id)
 				end)
 				break
 			end

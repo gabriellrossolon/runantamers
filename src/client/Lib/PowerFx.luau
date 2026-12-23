@@ -13,6 +13,16 @@ local Fx = require(script.Parent.CombatParticles)
 local EntranceFx = require(script.Parent.EntranceFx)
 local Glyph = require(script.Parent.Parent.UI.SkillGlyph)
 local Rx = require(script.Parent.ReactionFx)
+local Art = require(script.Parent.Parent.UI.Art)
+local Classes = require(game:GetService("ReplicatedStorage").Shared.Config.Classes)
+local Styles = require(game:GetService("ReplicatedStorage").Shared.Config.CombatStyles)
+local Shape = require(script.Parent.ShotShape)
+local Skills = require(game:GetService("ReplicatedStorage").Shared.Config.Skills)
+-- Os detalhes do visual vêm dos dados do poder (Drain, Ramp, Root, Mark, Detonate, Poison), não do id:
+-- assim o mesmo poder serve a vários bichos e um poder novo não precisa de código aqui.
+local function def(p: any): any
+	return Skills.ById[p.Skill] or {}
+end
 
 local PowerFx = {}
 
@@ -169,13 +179,13 @@ local function beam(p: any, ctx: Ctx)
 	if old then
 		old.Stop(false)
 	end
-	local drain = p.Skill == "AbyssBeam"
+	local drain = (def(p).Drain or 0) > 0
 	local color = if drain then rgb(176, 84, 255) else ctx.Color:Lerp(rgb(255, 244, 190), 0.35)
 	local duration = if p.Surface then .35 else (p.Travel or 0) + ((p.Hits or 1) - 1) * (p.Interval or 0) + 0.25
 	if p.Surface then
 		require(script.Parent.SpellFx).surface(p.Surface,p.Normal,color,"Beam",false)
 	end
-	local grows = (p.Skill == "StarBeam")
+	local grows = (def(p).Ramp or 0) > 0
 	local a0 = Instance.new("Attachment")
 	a0.Parent = workspace.Terrain
 	local a1 = Instance.new("Attachment")
@@ -224,7 +234,8 @@ local function beam(p: any, ctx: Ctx)
 	hitLight.Brightness = 2.5
 	hitLight.Parent = a1
 	local owner = Players:GetPlayerByUserId(p.UserId)
-	local height = ctx.TargetHeight * 0.5
+	local targetOffset = if ctx.Target then ctx.Target-wild:GetPivot().Position else up*ctx.TargetHeight*.5
+	local thickness = math.clamp(ctx.Height*.22,1,1.95)
 	local start = os.clock()
 	local boost = 0
 	local done = false
@@ -290,15 +301,15 @@ local function beam(p: any, ctx: Ctx)
 			stop(false)
 			return true
 		end
-		local to = p.Surface or wild:GetPivot().Position + up * height
+		local to = p.Surface or wild:GetPivot().Position + targetOffset
 		local body = creature:GetPivot().Position + up * (ctx.Height * 0.55)
 		local dir = to - body
-		local from = body + (if dir.Magnitude > 0.1 then dir.Unit * 1.2 else Vector3.zero)
+		local from = body + (if dir.Magnitude > 0.1 then dir.Unit * math.min(ctx.Height*.42,dir.Magnitude*.34) else Vector3.zero)
 		a0.WorldPosition, a1.WorldPosition = from, to
 		orb.Position = from
 		local grow = math.clamp(age / 0.15, 0, 1)
 		local progress = math.clamp(age / duration, 0, 1)
-		local w = (0.55 + (if grows then progress * 1.25 else 0.35)) * grow * (1 + boost * 0.7) * (1 + 0.08 * math.sin(now * 42))
+		local w = thickness*(0.55 + (if grows then progress * 1.25 else 0.35)) * grow * (1 + boost * 0.7) * (1 + 0.08 * math.sin(now * 42))
 		core.Width0, core.Width1 = w * 0.9, w * 0.7
 		glow.Width0, glow.Width1 = w * 2.8, w * 2.3
 		wisp.Width0, wisp.Width1 = w * 0.5, w * 0.4
@@ -345,50 +356,46 @@ local function rain(p: any, ctx: Ctx)
 	end
 	local hits, travel, interval = p.Hits or 1, p.Travel or 0, p.Interval or 0
 	local rng = Random.new()
-	local stone = rgb(128, 116, 104)
+	local lunar = Styles.species(p.Species).Shot=="Moon"
+	local stone = if lunar then ctx.Color:Lerp(white,.36) else rgb(128,116,104)
+	local mass = math.clamp(ctx.Height*.42,2.7,6.2)
 	for i = 1, hits do
 		local final = i == hits
 		local arrive = travel + (i - 1) * interval
 		local fall = 0.42
 		local angle = rng:NextNumber(0, math.pi * 2)
 		local spot = base + Vector3.new(math.cos(angle), 0, math.sin(angle)) * (if final then 0 else rng:NextNumber(0.3, 1) * (ctx.Radius + 1.5))
-		local size = if final then 4 else rng:NextNumber(1.8, 2.8)
+		local size = if final then mass*1.22 else mass*rng:NextNumber(.64,.84)
 		-- Sombra cresce no chão até a pedra chegar.
 		local shadow, decal = disc(spot, size * 0.9, Juice.PFX.circle, rgb(20, 16, 24), 0.95)
 		TweenService:Create(decal, TweenInfo.new(arrive, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 0.35 }):Play()
 		task.delay(math.max(0, arrive - fall), function()
-			local rock = part(Enum.PartType.Block, Vector3.new(size, size * 0.8, size * 0.9), stone, Enum.Material.Slate)
+			local rock,core = Shape.make(if lunar then "Moon" else "Rock",size,stone,not final)
 			local spinAxis = Vector3.new(rng:NextNumber(-1, 1), 1, rng:NextNumber(-1, 1)).Unit
-			rock.CFrame = CFrame.new(spot + up * 30)
+			rock:PivotTo(CFrame.new(spot + up * 30))
 			rock.Parent = Juice.folder()
-			local fire = emitter(rock, Juice.PFX.smoke, rgb(110, 98, 86))
-			fire.Rate = 30
+			local fire = emitter(core, if lunar then Juice.PFX.sparkle else Juice.PFX.smoke, stone)
+			fire.Rate = if final then 22 else 12
 			fire.Lifetime = range(0.3, 0.5)
 			fire.Size = seq({ key(0, size * 0.6), key(1, size * 1.3) })
 			local start = os.clock()
 			addStep(function(now)
 				local a = math.clamp((now - start) / fall, 0, 1)
-				rock.CFrame = CFrame.new(spot + up * (30 * (1 - a * a) + size * 0.3)) * CFrame.fromAxisAngle(spinAxis, now * 9)
+				local spin = if lunar then CFrame.Angles(0,a*2.5,math.pi*.5) else CFrame.fromAxisAngle(spinAxis,a*4)
+				rock:PivotTo(CFrame.new(spot + up*(30*(1-a*a)+size*.21))*spin)
 				if a < 1 then
 					return false
 				end
 				fire.Enabled = false
 				shadow:Destroy()
-				Juice.burst(spot + up * 0.5, rgb(190, 170, 140), if final then 18 else 9, "dust", if final then 1.4 else 0.9)
-				Juice.burst(spot + up * 0.8, stone, if final then 10 else 5, "rocks", if final then 1.2 else 0.8)
-				Fx.groundBreak(spot, rgb(170, 150, 120), if final then ctx.Radius + 6 else 2.5)
-				if final then
-					Fx.shockwave(spot, ctx.Color:Lerp(white, 0.3), ctx.Radius + 9)
+				-- A queda só encerra a trajetória. SkillUsed confirma o choque.
+				for _,piece in rock:GetChildren() do
+					if piece:IsA("BasePart") and piece~=core then
+						TweenService:Create(piece,TweenInfo.new(.23,Enum.EasingStyle.Quad,Enum.EasingDirection.In),{
+							Size=piece.Size*.25, Transparency=1, CFrame=piece.CFrame-up*size*.36,
+						}):Play()
+					end
 				end
-				if near(spot) then
-					Audio.playAt("Hit", spot, { volume = if final then 0.9 else 0.55, pitch = if final then 0.55 else 0.75 + rng:NextNumber() * 0.15 })
-				end
-				if ctx.Mine then
-					Juice.shake(if final then 0.3 else 0.1)
-				end
-				TweenService:Create(rock, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-					Size = rock.Size * 0.2, Transparency = 1, CFrame = rock.CFrame - up * 1,
-				}):Play()
 				Debris:AddItem(rock, 0.6)
 				return true
 			end)
@@ -401,31 +408,33 @@ local function zone(p: any, ctx: Ctx)
 	if not base or not from then
 		return
 	end
-	local color = ctx.Color:Lerp(POISON, 0.45)
+	local web = def(p).Root ~= nil
+	local poison = def(p).Poison ~= nil -- zona de veneno puxa para o verde; as outras ficam na cor do bicho
+	local color = if poison then ctx.Color:Lerp(POISON, 0.45) else ctx.Color
 	local travel = p.Travel or 0
 	local life = ((p.Hits or 1) - 1) * (p.Interval or 0) + 0.7
 	local radius = ctx.Radius + 5
 	lob(from, function()
 		return base + up * 0.5
-	end, color, 1.3, travel, 4, function()
+	end, color, math.clamp(ctx.Height*.32,1.5,3.4), travel, 4, function()
 		if not near(base) then
 			return
 		end
 		Juice.burst(base + up, color, 16, "smoke", 1.4)
 		Audio.playAt("Foliage", base, { volume = 0.6, pitch = 0.7 })
-		local d, decal = disc(base, radius, Juice.PFX.circle, color, 0.4)
+		local d, decal = disc(base, radius, if web then Juice.PFX.hexagon elseif poison then Juice.PFX.circle else Juice.PFX.ritual, color, 0.4)
 		decal.Color3 = Color3.new(color.R * 1.3, color.G * 1.3, color.B * 1.3)
 		local cloud = part(Enum.PartType.Block, Vector3.new(radius * 1.7, 1, radius * 1.7), color)
 		cloud.Transparency = 1
 		cloud.CFrame = CFrame.new(base + up * 0.6)
 		cloud.Parent = Juice.folder()
 		local fumes = emitter(cloud, Juice.PFX.fumes, color)
-		fumes.Rate = 26
+		fumes.Rate = if poison then 13 else 3
 		fumes.Lifetime = range(1.2, 1.8)
 		fumes.Speed = range(1.5, 3.5)
 		fumes.EmissionDirection = Enum.NormalId.Top
 		fumes.Size = seq({ key(0, 2), key(0.5, 4.5), key(1, 6) })
-		local bubbles = emitter(cloud, Juice.PFX.bubble, POISON)
+		local bubbles = emitter(cloud, if web then Juice.PFX.hexagon elseif poison then Juice.PFX.bubble else Juice.PFX.sparkle, if poison then POISON else color:Lerp(Color3.new(1, 1, 1), 0.4))
 		bubbles.Rate = 10
 		bubbles.Lifetime = range(0.6, 1)
 		bubbles.Speed = range(2, 5)
@@ -457,7 +466,8 @@ local function garden(p: any, ctx: Ctx)
 	local toWild = (ctx.Base - ground) * Vector3.new(1, 0, 1)
 	local forward = if toWild.Magnitude > 0.1 then toWild.Unit else Vector3.zAxis
 	local side = forward:Cross(up)
-	local spot = ground + side * 3.6 + forward * 1
+	local targetOffset = if ctx.Target then ctx.Target-wild:GetPivot().Position else up*ctx.TargetHeight*.5
+	local spot = ground + side*math.max(3.6,ctx.Height*.62) + forward
 	local leaf = rgb(88, 190, 70)
 	local petal = rgb(255, 140, 190)
 	local plant = Instance.new("Model")
@@ -525,8 +535,8 @@ local function garden(p: any, ctx: Ctx)
 				Audio.playAt("LassoThrow", mouth, { volume = 0.25, pitch = 1.7 })
 			end
 			lob(mouth, function()
-				return wild:GetPivot().Position + up * ctx.TargetHeight * 0.5
-			end, leaf, 0.7, flight, 1.5, nil)
+				return wild:GetPivot().Position + targetOffset
+			end, leaf, math.clamp(ctx.Height*.21,.9,2.1), flight, 1.5, nil)
 		end)
 	end
 	task.delay(travel + (hits - 1) * interval + 0.45, function()
@@ -578,25 +588,103 @@ local LAUNCH: { [string]: (p: any, ctx: Ctx) -> () } = {
 	Summon = garden,
 	Regen = regen,
 	Erupt = function(p, ctx)
-		local color = if p.Skill == "RootSnare" then ROOT else ctx.Color
+		local color = if def(p).Root then ROOT else ctx.Color
 		sigil(ctx, Juice.PFX.ritual, color, p.Travel or 0.3, 2)
-		if ctx.Base and p.Skill == "FungalBlast" then
+		if ctx.Base and def(p).Detonate then
 			Juice.burst(ctx.Base + up * 0.5, color, 12, "smoke", 1.1)
 		end
 	end,
 	Hex = function(p, ctx)
-		local color = if p.Skill == "HunterMark" then MARK else VULN
+		local color = if def(p).Mark then MARK else VULN
 		sigil(ctx, Juice.PFX.hexagon, color, p.Travel or 0.3, -3)
 		if ctx.From and ctx.Target then
 			local target = ctx.Target
 			lob(ctx.From, function()
 				return target
-			end, color, 0.9, p.Travel or 0.3, 2, nil)
+			end, color, math.clamp(ctx.Height*.26,1.2,2.8), p.Travel or 0.3, 2, nil)
 		end
 	end,
 }
 
 -- Lança o visual das entregas novas. true = tratado aqui (o controlador não faz o padrão).
+-- Um único anexo acompanha o corpo. O controlador o destrói na saída do campo.
+local gold = rgb(255,214,110)
+function PowerFx.ready(body: BasePart, height: number, mine: boolean): Attachment
+	local a = Instance.new("Attachment")
+	a.Name = "RunicAura"
+	a.Parent = body
+	local rune = emitter(a,Juice.PFX.ritual,gold)
+	rune.LockedToPart = true
+	rune.Speed = range(.02)
+	rune.Orientation = Enum.ParticleOrientation.VelocityPerpendicular
+	rune.EmissionDirection = Enum.NormalId.Top
+	rune.RotSpeed = range(42)
+	rune.Size = seq(height*1.52)
+	rune.Lifetime = range(1.6)
+	rune.Rate = .85
+	rune:Emit(1)
+	if mine then
+		local dust = emitter(a,Juice.PFX.sparkle,gold)
+		dust.Size = seq(.32,0)
+		dust.Speed = range(height*.6,height)
+		dust.SpreadAngle = Vector2.new(58,58)
+		dust.Lifetime = range(.62,1)
+		dust.Rate = 7
+	end
+	return a
+end
+
+-- Cada assinatura combina a entrega com a forma do disparo da espécie.
+-- Os traços nascem na soltura. O impacto continua exclusivo de SkillUsed.
+local art = Juice.PFX
+local signatures = {
+	Shield = { Rock=art.hexagon, Thorn=art.leaf },
+	Area = { Rock=art.groundBreak, Fire=art.lightning },
+	Zone = { Spore=art.fumes, Note=art.ring },
+	Hex = { Silk=art.hexagon }, Regen = { Seed=art.leaf },
+	Dash = { Wind=art.halfCircle }, Projectile = { Water=art.bubble },
+	Erupt = { Shadow=art.vortex }, Rain = { Moon=art.semiCircle },
+} :: {[string]: {[string]: string}}
+
+function PowerFx.awaken(p: any, ctx: Ctx, shot: string)
+	local d = def(p)
+	local family = signatures[p.Kind]
+	local texture = if d.Thorns then art.slash[1] elseif family then family[shot] else nil
+	local origin = ctx.From
+	if not origin then return end
+	local selfCast = p.Kind=="Shield" or p.Kind=="Regen"
+	local at = if selfCast then origin else ctx.Target or origin
+	local travel = math.max(.28,p.Travel or 0)
+	local radius = if selfCast then math.clamp(ctx.Height*.78,2,5) else ctx.Radius+2
+	local inward = d.Root or d.Drain
+	local count = if d.Inspire then 3 elseif d.Thorns then 8 else 6
+	local anchor = Instance.new("Attachment")
+	anchor.Parent = workspace.Terrain
+	anchor.WorldPosition = at
+	Debris:AddItem(anchor,travel+.6)
+	for i=1,count do
+		local angle = 2*math.pi*i/count
+		local dir = Vector3.new(math.cos(angle),0,math.sin(angle))
+		local a = Instance.new("Attachment")
+		a.Parent = anchor
+		local start = if inward then dir*radius elseif p.Kind=="Rain" then dir*radius+up*radius
+			elseif d.Inspire then up*(i-2)*.45 elseif selfCast then dir*radius*.75 else Vector3.zero
+		local finish = if inward or p.Kind=="Rain" then Vector3.zero elseif selfCast then start+up*radius
+			elseif d.Inspire then start else dir*radius
+		local path = finish-start
+		a.Position = start
+		if path.Magnitude>.01 then a.CFrame = CFrame.lookAlong(start,path) end
+		local e = emitter(a,texture or art.ritual,if i%2==0 then gold else ctx.Color)
+		e.EmissionDirection = Enum.NormalId.Front
+		e.Speed = range(path.Magnitude/travel)
+		e.Rotation = range(math.deg(angle))
+		e.RotSpeed = range(if inward then -180 else 120)
+		e.Lifetime = range(travel)
+		e.Size = if d.Inspire then seq(.1,radius*(.7+i*.44)) else seq(.1,radius*.68)
+		e:Emit(1)
+	end
+end
+
 function PowerFx.launch(p: any, ctx: Ctx): boolean
 	local fn = LAUNCH[p.Kind]
 	if not fn then
@@ -616,7 +704,7 @@ function PowerFx.contact(p: any, ctx: Ctx): number?
 		local b = beams[p.CreatureId]
 		if b then
 			b.Pulse()
-			if p.Skill == "AbyssBeam" then
+			if (def(p).Drain or 0) > 0 then
 				for i = 1, 4 do
 					task.delay(i * 0.05, function()
 						lob(b.To(), b.From, rgb(200, 120, 255), 0.4, 0.32, 0.8, nil)
@@ -626,11 +714,15 @@ function PowerFx.contact(p: any, ctx: Ctx): number?
 		end
 		return if final then 1.6 else 0.45
 	elseif kind == "Erupt" and ctx.Base then
-		if p.Skill == "RootSnare" then
+		if def(p).Root then
 			EntranceFx.roots("Thorns", ctx.Base, ctx.Radius + 4)
 			Juice.burst(ctx.Base + up * 0.5, ROOT, 12, "dust", 1)
 			Audio.playAt("Foliage", ctx.Base, { volume = 0.8, pitch = 0.75 })
 			return 0.9
+		end
+		if def(p).Drain and not final then
+			Juice.burst(ctx.Base+up,ctx.Color,5,"energy",.8)
+			return .8
 		end
 		local stacks = p.Detonated or 0
 		local color = ctx.Color
@@ -653,16 +745,26 @@ function PowerFx.contact(p: any, ctx: Ctx): number?
 		end
 		return 2.2 + 0.15 * stacks
 	elseif kind == "Hex" and ctx.Target then
-		local color = if p.Skill == "HunterMark" then MARK else VULN
-		Juice.burst(ctx.Target, color, 16, if p.Skill == "HunterMark" then "star" else "shards", 1.1)
+		local color = if def(p).Mark then MARK else VULN
+		Juice.burst(ctx.Target, color, 16, if def(p).Mark then "star" else "shards", 1.1)
 		Fx.shockwave(ctx.Base or ctx.Target, color, ctx.Radius + 6)
-		Audio.playAt(if p.Skill == "HunterMark" then "EggShimmer" else "EggCrack", ctx.Target, { volume = 0.8, pitch = if p.Skill == "HunterMark" then 1.2 else 0.8 })
+		local mark = def(p).Mark ~= nil
+		Audio.playAt(if mark then "EggShimmer" else "EggCrack", ctx.Target, { volume = 0.8, pitch = if mark then 1.2 else 0.8 })
 		return 0.6
 	elseif kind == "Rain" then
+		if ctx.Base then
+			local lunar = Styles.species(p.Species).Shot=="Moon"
+			local tint = if lunar then ctx.Color else rgb(190,170,140)
+			Juice.burst(ctx.Base+up,tint,if final then 12 else 4,if lunar then "star" else "rocks",1)
+			if final then
+				if lunar then Fx.shockwave(ctx.Base,tint,ctx.Radius+6)
+				else Fx.groundBreak(ctx.Base,tint,ctx.Radius+5) end
+			end
+		end
 		return if final then 2.2 else 0.7
 	elseif kind == "Zone" then
 		if ctx.Target then
-			Juice.burst(ctx.Target, POISON, 6, "smoke", 0.8)
+			Juice.burst(ctx.Target, if def(p).Poison then POISON else ctx.Color, 6, "smoke", 0.8)
 		end
 		return if final then 0.8 else 0.5
 	elseif kind == "Summon" then
@@ -706,6 +808,19 @@ function PowerFx.used(p: any, ctx: Ctx)
 			end
 			if applied.Mark then
 				table.insert(lines, { Locale.t("st.mark"), MARK, 40 })
+			end
+			-- Efeitos de classe (Config/Classes).
+			for _, id in Classes.WildOrder do
+				if applied[id] then
+					table.insert(lines, { Locale.t("fx.pop." .. id), Classes.Effects[id].Color, if id == "Stun" then 46 else 40 })
+				end
+			end
+			if applied.Stun then
+				Juice.burst(target, Classes.Effects.Stun.Color, 16, "star", 1.2)
+				Audio.playAt("CaptureHit", target, { volume = 0.7, pitch = 1.3 })
+				if ctx.Mine then
+					Juice.shake(0.16)
+				end
 			end
 			if applied.Interrupted then
 				Juice.burst(target, MARK, 18, "star", 1.2)
@@ -821,6 +936,10 @@ local STATUS = {
 	{ Id = "Wet", Attr = "StWet", Color = rgb(70, 160, 255), Glyph = "StWet" },
 	{ Id = "Shock", Attr = "StShock", Color = rgb(236, 104, 255), Glyph = "StShock" },
 	{ Id = "Frozen", Attr = "StFrozen", Color = rgb(175, 235, 255), Glyph = "StFrozen" },
+	-- Efeitos de classe (Config/Classes): ícone da arte do lote 7 em vez do traço.
+	{ Id = "Stun", Attr = "StStun", Color = Classes.Effects.Stun.Color, Art = "Fx_Stun" },
+	{ Id = "Taunt", Attr = "StTaunt", Color = Classes.Effects.Taunt.Color, Art = "Fx_Taunt" },
+	{ Id = "Weaken", Attr = "StWeaken", Color = Classes.Effects.Weaken.Color, Art = "Fx_Weaken" },
 }
 
 local function bodyPart(model: Model): BasePart?
@@ -857,7 +976,14 @@ local function chip(tr: Track, def: any): Frame
 	local scale = Instance.new("UIScale")
 	scale.Scale = 0.58
 	scale.Parent = icon
-	Glyph.set(icon, def.Glyph, {Color=def.Color:Lerp(white,.57), Thickness=3})
+	if def.Art then
+		frame.BackgroundTransparency = 1
+		stroke.Enabled = false
+		local img = Art.icon(def.Art, { Size = UDim2.fromScale(1.25, 1.25), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
+		img.Parent = frame
+	else
+		Glyph.set(icon, def.Glyph, {Color=def.Color:Lerp(white,.57), Thickness=3})
+	end
 	if def.Id == "Poison" then
 		local count = Instance.new("TextLabel")
 		count.Name = "Count"
@@ -1009,6 +1135,54 @@ local function worldFx(tr: Track, id: string): { Instance }
 			ring.Name = "VulnRing"
 			table.insert(out, ring)
 		end
+	elseif id == "Stun" then
+		-- Três estrelas girando sobre a cabeça (o laço de status gira; ver STUN_SPIN).
+		local stars = Instance.new("Model")
+		stars.Name = "StunStars"
+		local color = Classes.Effects.Stun.Color
+		for i = 1, 3 do
+			local star = part(Enum.PartType.Ball, Vector3.one * 0.55, color)
+			star.Name = "Star" .. i
+			star.Position = model:GetPivot().Position + up * (size.Y + 0.8)
+			local a = Instance.new("Attachment")
+			a.Parent = star
+			local glow = emitter(a, Juice.PFX.sparkle, color)
+			glow.LightEmission, glow.Rate = 1, 10
+			glow.Lifetime, glow.Speed = range(0.25, 0.4), range(0, 0.5)
+			glow.Size = seq(0.6, 0)
+			star.Parent = stars
+		end
+		stars.Parent = Juice.folder()
+		table.insert(out, stars)
+	elseif id == "Taunt" then
+		-- Contorno pulsando: o selvagem só tem olhos para o Runan em campo.
+		local color = Classes.Effects.Taunt.Color
+		local glare = Instance.new("Highlight")
+		glare.Adornee = model
+		glare.DepthMode = Enum.HighlightDepthMode.Occluded
+		glare.FillColor, glare.OutlineColor = color, color:Lerp(white, 0.35)
+		glare.FillTransparency, glare.OutlineTransparency = 0.88, 0.15
+		glare.Parent = Juice.folder()
+		TweenService:Create(glare, TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+			{ FillTransparency = 0.72, OutlineTransparency = 0.55 }):Play()
+		table.insert(out, glare)
+	elseif id == "Weaken" then
+		-- Fumaça pesada escorrendo para baixo: a força saindo do corpo.
+		local a = Instance.new("Attachment")
+		a.Parent = body
+		a.WorldPosition = model:GetPivot().Position + up * size.Y * 0.6
+		local color = Classes.Effects.Weaken.Color
+		local e = emitter(a, Juice.PFX.smoke, color)
+		e.Rate, e.Lifetime, e.Speed = 8, range(0.9, 1.4), range(0.3, 1)
+		e.SpreadAngle = Vector2.new(180, 180)
+		e.Acceleration = -up * 6
+		e.Size = seq({ key(0, size.Y * 0.2), key(1, size.Y * 0.38) })
+		e.Transparency = seq({ key(0, 1), key(0.2, 0.45), key(1, 1) })
+		local motes = emitter(a, Juice.PFX.sparkle, color:Lerp(rgb(60, 40, 80), 0.4))
+		motes.Rate, motes.Lifetime, motes.Speed = 6, range(0.6, 0.9), range(1, 2)
+		motes.Acceleration = -up * 9
+		motes.Size = seq(0.35, 0)
+		table.insert(out, a)
 	elseif id == "Root" then
 		local base = tr.Base()
 		local radius = math.clamp(math.max(size.X,size.Z)*.5,1,7)
@@ -1123,7 +1297,8 @@ local function refresh(tr: Track)
 			end
 		end
 	end
-	tr.Gui.Enabled = next(tr.Chips) ~= nil
+	-- A placa da luta já traz as etiquetas. Mantém os efeitos no corpo.
+	tr.Gui.Enabled = next(tr.Chips) ~= nil and not tr.Model:GetAttribute("HasEnemyPlate")
 end
 
 function PowerFx.track(model: Model, base: () -> (Vector3, number))
@@ -1156,6 +1331,9 @@ function PowerFx.track(model: Model, base: () -> (Vector3, number))
 	gui.Parent = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
 	local tr: Track = { Model = model, Base = base, Gui = gui, Row = row, Chips = {}, Fx = {}, Conns = {}, Spin = 0 }
 	tracked[model] = tr
+	table.insert(tr.Conns, model:GetAttributeChangedSignal("HasEnemyPlate"):Connect(function()
+		refresh(tr)
+	end))
 	for _, def in STATUS do
 		table.insert(tr.Conns, model:GetAttributeChangedSignal(def.Attr):Connect(function()
 			refresh(tr)
@@ -1193,6 +1371,20 @@ addStep(function(now)
 		end
 		if check then
 			refresh(tr)
+		end
+		-- Estrelas do atordoamento: órbita sobre a cabeça.
+		local stun = tr.Fx.Stun
+		local ring = stun and stun[1]
+		if ring and ring:IsA("Model") then
+			local cf, size = model:GetBoundingBox()
+			local center = cf.Position + up * (size.Y * 0.5 + 0.9)
+			local r = math.clamp(math.max(size.X, size.Z) * 0.35, 0.9, 3)
+			for i, star in ring:GetChildren() do
+				if star:IsA("BasePart") then
+					local a = now * 4 + i * math.pi * 2 / 3
+					star.Position = center + Vector3.new(math.cos(a) * r, math.sin(now * 6 + i) * 0.15, math.sin(a) * r)
+				end
+			end
 		end
 		local wet = tr.Fx.Wet
 		local ripple = wet and wet[5]

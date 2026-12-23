@@ -87,6 +87,125 @@ cracked energy orb (overload), spiral vortex (coup de grâce).
 São cerca de 40 poderes; hoje são ícones em vetor que funcionam bem. Entra por último, em partes por
 espécie (a lista sai de `Config/Skills` quando chegarmos lá).
 
+### Lote 7 — Classes e efeitos de equipe (22/12/2026)
+Cinco emblemas de classe (escudo de brasão, formato igual para os cinco) + oito ícones de efeito.
+**Versão aprovada (v3, 22/12/2026): os oito efeitos são triângulos** do mesmo formato, e só cor e
+símbolo mudam. Formatos diferentes por efeito confundiam. A prompt abaixo é a original (medalhões); ao
+refazer, peça triângulos. Arte em `assets/ui/raw/lote7/classes_effects_v3.png`, recortes em
+`assets/ui/lote7d`, atlas `assets/ui/final/icons_6.png` = `rbxassetid://78430680311313`.
+```
+Thirteen icons in total, arranged in two rows with generous space between them.
+
+ROW 1 — five CLASS CRESTS. All five share the exact same heraldic shield silhouette (pointed bottom,
+faceted gold rim), only the color and the ivory symbol change:
+1. Guardian: steel-blue crest, ivory symbol of a tower shield in front of a small castle wall.
+2. Assault: crimson-red crest, ivory symbol of a crossed sword and a burst explosion star.
+3. Support: emerald-green crest, ivory symbol of a heart held between two leaves.
+4. Controller: violet crest, ivory symbol of a spiral vortex wrapped by a chain.
+5. Duelist: amber-orange crest, ivory symbol of two crossed daggers with speed lines.
+
+ROW 2 — eight round EFFECT MEDALLIONS (same round medallion shape as the reference element icons,
+faceted rim, ivory symbol in the middle):
+6. Fortify: gold medallion, ivory symbol of a shield with a thick plus-shaped bevel (damage reduction).
+7. Empower: red-orange medallion, ivory symbol of an upward sword with a small up-arrow.
+8. Haste: cyan medallion, ivory symbol of a winged boot / feather with wind lines.
+9. Weaken: gray-purple medallion, ivory symbol of a broken downward sword with a down-arrow.
+10. Stun: yellow medallion, ivory symbol of three small stars circling above a dizzy spiral.
+11. Taunt: deep-blue medallion, ivory symbol of a roaring mouth / shout waves pointing to the right.
+12. Thorns: dark-green medallion, ivory symbol of a shield covered with sharp thorns.
+13. Inspire: pink-magenta medallion, ivory symbol of a musical note with a rising sparkle.
+```
+
+### Lote 9 — Ícones dos poderes (repertório + Despertares, 22/12/2026)
+**No jogo desde 22/12/2026.** A folha v1 veio sem a Supernova, que foi pedida à parte. Arte em
+`assets/ui/raw/lote9`, recortes em `assets/ui/lote9`. Folhas 7–9 do `UiArt`: `rbxassetid://122193085361775`,
+`109748644749458` e `97923619662009`, montadas por `tools/ui_atlas_skills.py`. Ícone `Skill_<Id>`.
+Um ícone por poder: os 27 do repertório Q/R/F (`docs/PODERES.md` §4) e os 13 Despertares (T,
+`docs/DESPERTAR.md`). O ícone é do **poder**, não do bicho: a Rajada do Chime e a do Dewy usam o mesmo.
+Por isso o símbolo é neutro (marfim) e não leva a cor de nenhuma espécie. A moldura diz a tecla: Q azul,
+R verde, F dourada, T rúnica.
+
+Como pedir: cole o "Bloco de estilo", **anexe a referência visual** e cole a prompt abaixo. Se o GPT
+espremer tudo numa folha só e perder detalhe, peça em duas imagens: "itens 1–20" e "itens 21–40".
+Ids no jogo (para o recorte): na ordem da lista, `Strike, Claws, PowerShot, Volley, Fan, VenomShot,
+LifeSeed, BarkSkin, ThornShell, Snare, ToxicCloud, Bloom, Harmony, HunterMark, PressureJet, Curse, Quake,
+Fury, Rockfall, GiantWeb, ToxicBurst, Garden, Symphony, Tide, DrainBeam, Explosion, Bombard, RootBastion,
+BloomFortress, AncientHeart, Earthquake, Pestilence, SilkCocoon, SacredGrove, GrandConcert, WindDance,
+SwiftTide, VoidCollapse, Supernova, Moonfall`.
+```
+A sheet of 40 game ability icons for a cozy-fantasy creature-taming game, matching the attached reference
+style exactly. Every icon is the same round medallion shape, same size, with a faceted rim and a dark navy
+inner background. The symbol in the middle is a bold, simple ivory/cream silhouette with a soft inner glow,
+readable at 48 px on a phone. No text, no numbers, no letters. Plain flat background, generous even spacing,
+arranged in a clean grid in the exact order below.
+
+RIM COLOR BY GROUP:
+- Items 1–7: cool blue rim (quick attacks).
+- Items 8–16: emerald-green rim (utility).
+- Items 17–27: warm gold rim (signature attacks).
+- Items 28–40: ornate radiant gold rim engraved with tiny glowing runes (ultimate "Awakening" powers),
+  slightly brighter glow than the others.
+
+QUICK ATTACKS
+1. Strike: a creature head-butting forward with speed lines behind it.
+2. Claws: three parallel slash marks.
+3. Power Shot: one large glowing orb flying right with a short comet tail.
+4. Volley: three small orbs in a row flying right.
+5. Fan Shot: three small projectiles spreading out in a fan shape.
+6. Venom Shot: a dripping droplet-shaped projectile with two small bubbles.
+7. Life Seed: a seed with a tiny sprout and a small plus sign.
+
+UTILITY
+8. Thick Bark: a round shield made of tree bark with a small up-arrow.
+9. Thorn Shell: a closed flower bud covered with sharp thorns.
+10. Snare: roots bursting from the ground and wrapping around a point.
+11. Toxic Cloud: a puffy cloud with bubbles rising from it.
+12. Healing Sprout: a sprout with three leaves and soft healing sparkles.
+13. Chord: two musical notes joined by a small heart.
+14. Hunter's Mark: a crosshair target with a small star in the center.
+15. Jet: a strong straight water jet with splash droplets.
+16. Curse: a cracked eye symbol with a small down-arrow.
+
+SIGNATURE ATTACKS
+17. Seismic Slam: a fist hitting the ground with shockwave rings and cracks.
+18. Fury: a flurry of four slashes, the last one bigger.
+19. Rockfall: several rocks falling diagonally from above.
+20. Giant Web: a large spider web stretched in a circle.
+21. Toxic Burst: a mushroom-shaped explosion bursting upward.
+22. Garden: a small potted plant with a leaf shooting a seed.
+23. Symphony: a circle of musical notes around a sound wave.
+24. Tide: a curling ocean wave.
+25. Drain Beam: a beam between two points with a heart being pulled along it.
+26. Explosion: a round explosion with spikes and an inner core.
+27. Bombard: three glowing meteors falling straight down onto a target ring.
+
+AWAKENINGS (ornate rune rim)
+28. Root Bastion: a tall wall of tangled roots with a shield crest in front.
+29. Bloom Fortress: a large blooming flower with armored petals and thorns.
+30. Ancient Heart: a glowing heart carved into an ancient tree trunk.
+31. Earthquake: the ground splitting in three jagged waves with rocks lifting up.
+32. Pestilence: a swirling plague cloud with a skull-like hollow shape made of smoke.
+33. Silk Cocoon: a cocoon wrapped in glowing silk threads.
+34. Sacred Grove: three sacred trees in a ring with light rising from the center.
+35. Grand Concert: a big musical note bursting with rays and smaller notes.
+36. Wind Dance: a spiral of wind with three leaf-shaped blades.
+37. Swift Tide: a fast wave shaped like an arrow.
+38. Void Collapse: a black hole with a ring pulling inward.
+39. Supernova: a star swelling and exploding with long rays.
+40. Moonfall: a crescent moon falling with a trail of smaller moons.
+```
+
+### Lote 10 — Retorno à cidade (22/12/2026)
+Um ícone só, para o botão redondo do menu do HUD (tecla H). Até chegar, o botão usa o ícone "Sparkle".
+Cole o "Bloco de estilo", anexe a referência visual e cole:
+
+```
+One single round HUD icon, same style as the reference. Symbol: a small cream-colored figure
+silhouette dissolving upward into glowing teal-mint essence sparkles, standing on a teal rune circle,
+with a tiny cream house roof shape floating above it (meaning "return home"). Teal and mint glow
+(#78F5DC), deep navy outline, faceted gem-like rim. NO text. Transparent background. 1024x1024.
+```
+
 ## O que o Claude faz com cada lote
 
 1. `tools/ui_slice.py` recorta a folha: tira o fundo, separa cada item, apara as bordas, padroniza o

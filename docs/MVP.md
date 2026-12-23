@@ -14,6 +14,7 @@ Preservar os sistemas já implementados e funcionais, realizando melhorias quand
 
 - Cidade Central dos Domadores.
 - Florestas Sussurrantes como único bioma inicial.
+- **Exceção do dono (22/12/2026): ciclo de dia e noite entra no MVP.** Horário único para todos (relógio do servidor), igual em todos os mapas. Algumas espécies só aparecem de dia ou só à noite. Números e lista de espécies em `Config/DayNight` (PROVISÓRIO). A lanterna do Domador é outra entrega.
 - Portais para acesso aos mundos.
 - Comerciantes.
 - Estábulo.
@@ -56,6 +57,7 @@ Preservar os sistemas já implementados e funcionais, realizando melhorias quand
 - **Reações Elementais (dono, 20/12/2026): exceção no MVP.** Golpes com elemento (Runan, poder ou magia) dão cargas no selvagem; com 3 cargas ele ganha o estado do elemento (Queimando, Molhado, Enraizado, Eletrizado, Envenenado, Gélido, Rachado). Um elemento certo num alvo com estado dispara uma reação (Eletrocutar, Raiz em Chamas, Vapor, Congelar, Estilhaçar, Combustão Tóxica, Murchar) e consome o estado. Só nos selvagens/boneco; o chefe resiste a prender e congelar. Magias novas: Vinhas (Silvestre) e Faísca (Arcano), por fragmentos. Números em `Config/Reactions` (PROVISÓRIO).
 - **Laboratório de Fusão (dono, 20/12/2026): exceção no MVP.** Prédio novo na cidade (leste, atrás do Mercado). Gacha de fusão: 2 Runans de Nv. 15+ entram nas cápsulas e somem; nasce 1 Runan sorteado (raridade pelas chances da raridade mais alta dos pais, mostradas na tela; espécie do mesmo elemento pesa mais). Custo: essência + 1 Núcleo Rúnico (cai do chefe e, às vezes, de Runans raros). Cutscene própria, pulável. O Bestiário marca as espécies que saíram de fusão. Antes do lançamento: mais espécies e espécies exclusivas de fusão (a decidir). Números em `Config/Lab` (PROVISÓRIO).
 - Retorno à cidade ao morrer.
+- **Retorno à cidade a qualquer hora (dono, 22/12/2026): exceção no MVP.** Botão/tecla H: 5 s canalizando parado (andar, dano ou luta cancela), vira essência, sobe ao céu e reaparece no círculo rúnico da praça. Números em `Config/Recall` (PROVISÓRIO).
 - Perda parcial de Gold ao morrer.
 - ~~Sem sistema de níveis ou XP no MVP.~~ **Exceção do dono (19/12/2026): nível, XP e árvore de habilidades do Domador entram no MVP.** O XP vem das mesmas vitórias do time. Cada nível dá 1 ponto nas constelações de Sobrevivência, Exploração e Magia. Desde 20/12/2026, todos os talentos afetam apenas o Domador. Números em `Config/Levels` e `Config/Talents` (PROVISÓRIO).
 
@@ -155,6 +157,16 @@ As relações e os multiplicadores serão definidos posteriormente.
 - Efeitos visuais conforme a raridade.
 - Criaturas obtidas em ovos possuem uma estrela.
 - Ovos gratuitos obtidos por drops raros e marcos de progressão.
+- **Rework dos Ovos (dono, 22/12/2026): exceção no MVP.** Ovos viram mecânica recorrente:
+  - 10 tipos: Inicial (tutorial, 10 s), universais (Floresta, Rúnico, Ancestral, Astral, Arcano) e elementais (Silvestre, Ígneo, Abissal, Titânico; espécies + variantes daquele elemento). Cada um com visual próprio (Meshy), raridade, tempo, conjunto e chances. O chefe (Runebark) fica fora de todos.
+  - Incubadoras físicas no Incubatório Rúnico, atrás do Jardim dos Ovos: todos veem as mesmas 4, cada um vê só os próprios ovos. A 1ª vem liberada; as outras liberam com nível do Domador + Essência.
+  - O tempo corre offline e não há prazo para chocar. Bolsa de ovos (máx. 30) no HUD.
+  - Fontes grátis: loja da Mel (Essência); o chefe pode soltar (não garantido); selvagem solta raramente; ninhos na Floresta já existem ao entrar, em lugares sorteados (nunca fixos) e com tempo de volta.
+  - Nasce Nv. 1, 1★, estágio 1; tamanho, variante e Potencial Natural sorteados no servidor.
+  - Cena de eclosão curta com Pular; completa no 1º ovo de cada tipo, no inicial e para Épico+.
+  - Tela "Chances" em todo ovo (% por raridade, chance de variante, lista do que pode nascer).
+  - Robux fica para depois, com regras do Roblox (chances visíveis, PolicyService).
+  - Números em `Config/Eggs` (PROVISÓRIO).
 
 ## 16. Monetização
 
@@ -174,7 +186,7 @@ As relações e os multiplicadores serão definidos posteriormente.
 - Tutorial novo (dono, 19/12/2026):
   - um NPC novo, só do tutorial, guia o jogador: diálogo curto com retrato e botão de pular;
   - ele diz quem você é (um Domador), conta um pouco de lore e entrega o primeiro ovo;
-  - o ovo vai para uma bolsa simples de ovos; no Jardim, o jogador põe o ovo no pedestal e choca;
+  - o ovo vai para a bolsa de ovos; o jogador o leva à Incubadora I (atrás do Jardim dos Ovos), espera 10 s e choca (Rework dos Ovos, 22/12/2026);
   - a batalha se aprende na Floresta, contra um Runan fraco perto da entrada, com dicas na hora certa e sem pausar o jogo;
   - no fim, o jogador escolhe entre domar (gasta comida) e derrotar (ganha ouro).
 
@@ -251,8 +263,9 @@ Nome do jogo (dono, 19/12/2026): **Runan Tamers** (antes Catch & Evolve!).
 
 Nome das criaturas (dono, 19/12/2026): **Runan** (plural Runans), em PT e EN. Ex.: "domei um Runan".
 
-Raridades da Floresta (dono, 19/12/2026): Mossy e Shroom Comuns, Bark Incomum, Grumble Raro, Sylvar Épico; Runebark segue Lendário (chefe) e Void Secreto.
+Raridades revistas pelo dono em 21/12/2026 (pirâmide, substitui a de 19/12): **Comum** Mossy, Shroom, Dewy; **Incomum** Bark, Wick, Bloomback; **Raro** Grumble, Sylvar; **Épico** Chime, Loom; **Lendário** Eclipse (único selvagem) e Runebark (chefe); **Secreto** Void. Ideia: base larga, topo estreito; nem todo bicho precisa ser raro, e a variante elemental já faz de um Comum um achado especial.
 
 O escopo de funcionalidades do MVP está congelado.
 
 - **Decisão do dono (20/12/2026): a moeda passa a se chamar Essência** (antes "ouro"). Executar um Runan atordoado (tecla F ou o Pulso) o desfaz em essência, que voa até o Domador; o contador sobe ao vivo conforme a essência é absorvida. No código o campo continua `Gold` (save e servidor sem mudança); só nome, cor e ícone mudaram.
+- **Decisão do dono (22/12/2026): Lanterna de Essência.** Todo Domador leva uma lanterna pendurada no quadril; a essência dos Runans executados voa para dentro dela (antes ia para o peito), e cada gole pulsa a lanterna. O líquido de luz dentro dela enche conforme a Essência que o jogador tem (curva raiz até `Config.Lantern.FullAt`, PROVISÓRIO). Ela ilumina em volta e balança solta enquanto o jogador se move. Só visual (cliente): `Lib/Lantern`, `LanternController`. Armação: malha do Meshy "relicário arcano" (roxo e dourado, runas ciano; 5000 tris, asset 71086834529676) em `ReplicatedStorage.Assets.Props.ArcaneLantern` (fonte em `assets/props/ArcaneLantern*.glb`); vidro, líquido e luz são peças do código encaixadas no vão.

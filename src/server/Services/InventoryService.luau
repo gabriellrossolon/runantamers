@@ -62,6 +62,35 @@ function InventoryService.grant(player: Player, species: string, variant: string
 	return id, isNew
 end
 
+-- Runan nascido de ovo (Config.Eggs): Nv. 1, 1★, 1º estágio; tamanho e variante vêm do sorteio do ovo.
+-- Não conta como captura (estatística e eventos de domar ficam de fora). protected = ovo do tutorial.
+function InventoryService.grantHatched(player: Player, species: string, variant: string?, size: string, protected: boolean?): (string?, boolean)
+	local data = DataService.get(player)
+	if not data or not Config.Species.ById[species] or not Config.Variants.SizeById[size] then
+		return nil, false
+	end
+	if not protected and InventoryService.isFull(data) then
+		return nil, false
+	end
+	if variant ~= nil and not Config.Variants.find(species, variant) then
+		variant = nil
+	end
+	local id = HttpService:GenerateGUID(false)
+	data.Creatures[id] = {
+		Species = species, Element = variant, Size = size, Protected = protected == true, At = os.time(),
+		Level = 1, Xp = 0, Stars = 1, Potential = Config.Attributes.roll(potentialRng),
+	}
+	local entry = data.Bestiary[species]
+	local isNew = entry == nil or (entry.Count or 0) == 0
+	if not entry then
+		entry = { Count = 0, Variants = {} }
+		data.Bestiary[species] = entry
+	end
+	entry.Count += 1
+	entry.Variants[`{variant or Config.Species.ById[species].Element}|{size}`] = true
+	return id, isNew
+end
+
 -- Parceiro inicial (não conta como captura no tutorial).
 function InventoryService.grantStarter(player: Player, species: string): string?
 	local data = DataService.get(player)

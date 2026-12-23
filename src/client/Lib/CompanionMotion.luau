@@ -102,14 +102,17 @@ function Motion.step(s: State, pos: Vector3, yaw: number, goal: Vector3, owner: 
 		face = flat(target - pos)
 	elseif speed < 1 then
 		if t >= s.NextLook then
-			s.Glance = s.Rng:NextNumber(-1.45, 1.45)
-			s.NextLook = t + s.Rng:NextNumber(1.1, 3.4)
+			s.Glance = s.Rng:NextNumber(-.72, .72)
+			s.NextLook = t + s.Rng:NextNumber(2.4, 5)
 		end
 		face = CFrame.Angles(0, s.Glance, 0):VectorToWorldSpace(flat(owner - pos))
 	end
 	local angle = if face.Magnitude > 0.05 then math.atan2(-face.X, -face.Z) else yaw
 	local diff = math.atan2(math.sin(angle - yaw), math.cos(angle - yaw))
-	yaw += diff * (1 - math.exp(-dt * (if combat then 15 elseif speed > 1 then 9 else 3)))
+	local step = diff * (1 - math.exp(-dt * (if combat then 15 elseif speed > 1 then 9 else 3)))
+	-- Limita a meia-volta sem atrasar a mira em combate.
+	local limit = dt * (if speed > 1 then 5.5 else 2.6)
+	yaw += if combat then step else math.clamp(step, -limit, limit)
 	local moving = math.clamp(speed / 11, 0, 1)
 	s.Turn += (math.clamp(diff, -1, 1) * moving - s.Turn) * (1 - math.exp(-dt * 7))
 	return pos, yaw, moving

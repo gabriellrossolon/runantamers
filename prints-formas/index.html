@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Runan Tamers · Revisão das formas</title>
+<style>
+*{box-sizing:border-box}body{background:#101822;color:#eef6ff;font:16px/1.5 system-ui;margin:auto;max-width:1500px;padding:2vw}
+h1{letter-spacing:-.04em;font-size:clamp(2em,5vw,4em);margin:12px 0}h2{margin-top:40px}
+p,li{max-width:90ch;color:#c3d3de}a{color:#89f4ce}nav{position:sticky;top:0;background:#101822ee;padding:12px 0;display:flex;flex-wrap:wrap;gap:18px}
+section{scroll-margin-top:70px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(350px,100%),1fr));gap:14px}
+figure{margin:0;border-radius:12px;overflow:hidden;background:#1e2d3c}img{width:100%;display:block}figcaption{padding:9px 14px}figure a{text-decoration:none}a:hover{color:white}small{color:#80e9c3;letter-spacing:.1em}
+</style>
+<small>RUNAN TAMERS · STUDIO · 21 DE DEZEMBRO DE 2026</small>
+<h1>Revisão das formas</h1>
+<nav><a href="#idle">28 formas</a><a href="#poses">Movimentos</a><a href="#luta">Treino</a><a href="#cena">Evolução</a><a href="#notas">Notas para o Claude</a><a href="Revisao.md">Relatório por arquivo</a></nav>
+<section id="idle"><h2>Em repouso</h2><p>Capturas do Play com câmera a 4,6 studs acima do disco. Clique na imagem para abrir em tamanho original. Partículas intermitentes podem estar entre emissões.</p><div class="grid"></div></section>
+<section><h2>Bark Adulto · rosto</h2><div class="grid"><a href="Bark_Rosto_Repouso.jpg"><img src="Bark_Rosto_Repouso.jpg" alt="Repouso"></a><a href="Bark_Rosto.jpg"><img src="Bark_Rosto.jpg" alt="Ataque"></a></div></section><section id="poses"><h2>Comparação de poses</h2><p>Uma linha por movimento em telas largas. Cada quadro mostra nove clones na mesma ordem das fotos acima, da esquerda para a direita e de cima para baixo. Para comparar as poses, os clones têm a mesma altura de referência.</p><div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr))"></div></section>
+<section id="luta"><h2>Bark Adulto no treino</h2><div class="grid"></div></section>
+<section id="cena"><h2>Troca de silhueta e revelação</h2><p>A cena do Loom usou a escala do estágio no cliente de teste. O catálogo ainda não contém a espécie.</p><div class="grid"></div></section>
+<section id="notas"><h2>Notas para o Claude</h2>
+<p>O disco da galeria termina 0,20 stud acima do pivô de repouso. Nas capturas individuais, os clones foram apoiados no topo do disco apenas no Play. Verifique a altura de Pad e Pos em DevGalleryController. O piso geral fica abaixo do topo do disco.</p>
+<p>Thorg enterrava as patas dianteiras no impacto. Ajustei a pose do tronco e repeti a captura. Bark Adulto tinha influência parcial da copa sobre a testa. A pose agora mantém a copa alinhada ao rosto. Ainda vale conferir o contato em movimento contínuo depois da reinstalação dos modelos.</p></section>
+<script>
+function show(section,key,label){
+const card=document.createElement('figure')
+card.innerHTML='<a href="'+key+'.jpg"><img loading="lazy" alt="'+label+'" src="'+key+'.jpg"><figcaption>'+label+'</figcaption></a>'
+document.querySelector('#'+section+' .grid').append(card)
+}
+for(const key of ["Wick","Wick_Jovem","Wick_Adulto","Eclipse","Eclipse_Jovem","Eclipse_Adulto","Chime","Chime_Jovem","Chime_Adulto","Dewy","Dewy_Jovem","Dewy_Adulto","Loom","Loom_Jovem","Loom_Adulto","Void_Jovem","Void_Adulto","Bark_Jovem","Bark_Adulto","Mossy_Jovem","Mossy_Adulto","Grumble_Jovem","Grumble_Adulto","Shroom_Jovem","Shroom_Adulto","Sylvar_Jovem","Runebark","Sylvar_Adulto"])show('idle',key,key==='Runebark'?'Thorg · Guardião das Raízes':key.includes('_')?key.replace('_',' · '):key+' · Filhote')
+for(const [mode,label] of [['walk','Passada'],['attack','Ataque'],['brace','Defesa']])for(let i=1;i<=3;i++)show('poses',mode+i,label+' · '+i)
+show('luta','Luta_Bark','Câmera de combate')
+show('luta','Luta_Treino','Vista lateral do treino')
+show('cena','Evolucao_Bark','Bark · silhueta do filhote')
+show('cena','Bark_Revelacao','Bark · Jovem')
+show('cena','Evolucao_Loom','Loom · casulo')
+show('cena','Loom_Revelacao','Loom · Jovem')
+</script></html>

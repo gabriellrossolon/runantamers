@@ -20,10 +20,12 @@ local Audio = require(script.Parent.Parent.Lib.Audio)
 local Juice = require(script.Parent.Parent.Lib.Juice)
 local StateController = require(script.Parent.StateController)
 local CameraController = require(script.Parent.CameraController)
+local DayNightController = require(script.Parent.DayNightController)
+local WorldClock = require(Shared.Util.WorldClock)
 
 local SettingsController = {}
 
-local settings = { Language = "", Shake = true, Flash = true, Sfx = true, Music = true, MouseLook = true }
+local settings = { Language = "", Shake = true, Flash = true, Sfx = true, Music = true, MouseLock = false }
 local panel: PanelLib.Panel
 local refreshers: { () -> () } = {}
 local confirmUntil = 0
@@ -35,7 +37,7 @@ local function apply()
 	Audio.enabled = settings.Sfx
 	local MusicController = require(script.Parent.MusicController) :: any
 	MusicController.setEnabled(settings.Music ~= false)
-	CameraController.setEnabled(settings.MouseLook ~= false)
+	CameraController.setEnabled(settings.MouseLock == true)
 	for _, fn in refreshers do
 		fn()
 	end
@@ -108,7 +110,9 @@ end
 SettingsController.canReset = canReset
 
 function SettingsController.Init()
-	panel = PanelLib.new("SettingsPanel", "set.title", Vector2.new(460, if canReset() then 586 else 516))
+	-- Cada linha extra (reset, hora do mundo) soma 66 px (56 da linha + 10 de espaço) + folga.
+	local height = 516 + (if canReset() then 70 else 0) + (if RunService:IsStudio() then 66 else 0)
+	panel = PanelLib.new("SettingsPanel", "set.title", Vector2.new(460, height))
 	Build.list(Enum.FillDirection.Vertical, 10, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Top).Parent = panel.Body
 
 	local langButton = row(1, "set.language", function()
@@ -141,9 +145,9 @@ function SettingsController.Init()
 		SettingsController.set("Music", settings.Music == false)
 	end)
 	row(6, "set.mouseLook", function()
-		return onOff(settings.MouseLook ~= false)
+		return onOff(settings.MouseLock == true)
 	end, function()
-		SettingsController.set("MouseLook", settings.MouseLook == false)
+		SettingsController.set("MouseLock", settings.MouseLock ~= true)
 	end)
 
 	-- Studio, ou o dono do place no jogo publicado enquanto Config.Data.DevResetLive (TEMPORÁRIO).
@@ -169,6 +173,28 @@ function SettingsController.Init()
 		end)
 		Build.setButtonColor(resetButton, Theme.Bad)
 		resetButton:SetAttribute("BaseColor", Theme.Bad)
+	end
+
+	-- Só Studio: pula a hora do mundo (Config.DayNight) para testar dia e noite. O servidor confere de novo.
+	if RunService:IsStudio() then
+		local HOURS = { 6.5, 12, 17, 21 }
+		local clockButton = row(8, "set.devClock", function()
+			local h = WorldClock.hours()
+			return `{Locale.t(DayNightController.periodKey(h))} · {math.floor(h)}h`
+		end, function()
+			local h = WorldClock.hours()
+			local nextHour = HOURS[1]
+			for _, option in HOURS do
+				if option > h + 0.25 then
+					nextHour = option
+					break
+				end
+			end
+			Commands.devGrant({ Clock = nextHour })
+			Audio.play("Sparkle")
+			task.delay(0.4, apply)
+		end)
+		local _ = clockButton
 	end
 
 	-- Tab abre/fecha o menu (Input Action System). Durante a cena do ovo, não abre.

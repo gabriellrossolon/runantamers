@@ -23,7 +23,7 @@ CameraController.channeling = false
 -- Mira no ombro por um tempo (magias de disparo: Cometa, Raio). os.clock() até quando vale.
 CameraController.aimUntil = 0
 
-CameraController.enabled = true -- preferência (SettingsController.MouseLook)
+CameraController.enabled = false -- preferência (SettingsController.MouseLock); padrão = câmera do Roblox (dono, 22/12/2026)
 -- Direção que o corpo encara enquanto mirando em luta (a esquiva vira o corpo para onde rola).
 CameraController.faceOverride = nil :: Vector3?
 local locked = false

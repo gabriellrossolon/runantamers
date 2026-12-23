@@ -31,6 +31,7 @@ local function snapshot(data: any)
 		Grimoire = data.Grimoire,
 		Talents = data.Talents, -- nó -> posto
 		Starter = data.Starter, -- "Gift" (falar com o Ancião), "Egg" (ovo na bolsa) ou "Hatched"
+		Eggs = data.Eggs, -- bolsa, incubadoras (Ends em os.time), ninhos, tipos já chocados
 		Slots = Formulas.slots(data),
 	}
 end

@@ -47,4 +47,24 @@ function Format.seconds(s: number): string
 	return string.format("%d:%02d", s // 60, s % 60)
 end
 
+-- Contagem regressiva longa (incubação): "45s", "9:30", "3h 05m".
+function Format.countdown(s: number): string
+	s = math.max(0, math.ceil(s))
+	if s >= 3600 then
+		return string.format("%dh %02dm", s // 3600, (s % 3600) // 60)
+	end
+	return Format.seconds(s)
+end
+
+-- Duração redonda para descrever (tempo de incubação de um ovo): "10s", "30 min", "1 h", "1,5 h".
+function Format.span(s: number): string
+	if s < 60 then
+		return `{math.floor(s)}s`
+	elseif s < 3600 then
+		return `{math.floor(s / 60 + 0.5)} min`
+	end
+	local h = math.floor(s / 360 + 0.5) / 10
+	return (string.gsub(tostring(h), "%.", ",")) .. " h"
+end
+
 return Format

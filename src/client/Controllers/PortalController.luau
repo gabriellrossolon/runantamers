@@ -162,6 +162,20 @@ local function walkIn(gate: CFrame?)
 end
 
 -- Solta o personagem (chegada ou viagem cancelada). Parado: a animação volta para o idle.
+-- Retorno à cidade: congela onde está (sem andar até véu nenhum).
+local function hold()
+	local character = localPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then return end
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+	root.Anchored = true
+end
+
+local recallTrip = false
+-- RecallController: chamado quando a tela começa a abrir na praça (a essência desce e o corpo se refaz).
+PortalController.onRecallReveal = nil :: ((ground: Vector3) -> ())?
+
 local function freeBody()
 	local character = localPlayer.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -205,7 +219,10 @@ local function reveal(token: number, ground: Vector3?)
 		if token ~= active then return end
 	end
 	local fade = ease(curtain, if ground then cfg.FadeOut else 0.35, { BackgroundTransparency = 1 })
-	if ground then
+	if ground and recallTrip then
+		local hook = PortalController.onRecallReveal
+		if hook then task.spawn(hook, ground) end
+	elseif ground then
 		local character = localPlayer.Character
 		if character then
 			for _, part in character:GetDescendants() do
@@ -236,6 +253,7 @@ local function reveal(token: number, ground: Vector3?)
 	if active ~= token then return end
 	if ground then Commands.portalReady(token, true) end
 	holdMovement, opening, active = false, false, nil
+	recallTrip = false
 	curtain.Visible = false
 	localPlayer:SetAttribute("Cinema", nil)
 end
@@ -246,11 +264,14 @@ local function depart(payload: any)
 	localPlayer:SetAttribute("Cinema", true)
 	local camera = workspace.CurrentCamera
 	if camera then
-		originalFrame, originalFocus, originalType = camera.CFrame, camera.Focus, camera.CameraType
+		originalFrame, originalFocus = camera.CFrame, camera.Focus
+		-- Nunca devolve a câmera presa (outra cena podia ter deixado Scriptable).
+		originalType = if camera.CameraType == Enum.CameraType.Scriptable then Enum.CameraType.Custom else camera.CameraType
 		camera.CameraType = Enum.CameraType.Scriptable
 	end
 	destination = payload.World
-	local color = colorOf(destination)
+	recallTrip = payload.Recall == true
+	local color = if recallTrip then Config.Recall.Color else colorOf(destination)
 	local function valid() return active == token and not opening end
 	curtain.BackgroundColor3 = color:Lerp(Color3.new(), 0.52)
 	curtain.BackgroundTransparency = 1
@@ -262,18 +283,30 @@ local function depart(payload: any)
 	line.BackgroundColor3 = color
 	seal.ImageColor3, halo.ImageColor3, accent.BackgroundColor3 = color, color, color
 	seal.ImageTransparency, halo.ImageTransparency, accent.BackgroundTransparency = 1, 1, 1
-	seal.Image = if destination == "Hub" then Juice.PFX.circle elseif destination == "Desert" then Juice.PFX.hexagon elseif destination == "Volcano" then Juice.PFX.wind else Juice.PFX.ritual
+	seal.Image = if recallTrip then Juice.PFX.ritual elseif destination == "Hub" then Juice.PFX.circle elseif destination == "Desert" then Juice.PFX.hexagon elseif destination == "Volcano" then Juice.PFX.wind else Juice.PFX.ritual
 	seal.Size = UDim2.fromScale(0.28, 0.28)
 	task.delay(cfg.Timeout + 2, function()
 		if valid() then reveal(token, nil) end
 	end)
 	local root = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if root then
+	if recallTrip then
+		-- O corpo já virou essência (RecallController). A câmera acompanha a subida e a tela escurece devagar.
+		hold()
+		if camera then
+			local from = camera.CFrame
+			ease(camera, Config.Recall.Ascend + Config.Recall.FadeIn * 0.5, {
+				CFrame = from * CFrame.Angles(math.rad(16), 0, 0) + Vector3.yAxis * 2,
+			})
+		end
+		task.wait(Config.Recall.Ascend * 0.45)
+		if not valid() then return end
+	end
+	if root and not recallTrip then
 		Juice.burst(root.Position, color, 18, "star")
 		Juice.shockwave(root.Position - Vector3.yAxis * 2.4, color, 8)
 	end
 	for _,p in portals do
-		if p.Id == destination and p.Art then
+		if not recallTrip and p.Id == destination and p.Art then
 			GatewayFx.pulse(p.Art, true)
 			break
 		end
@@ -285,10 +318,12 @@ local function depart(payload: any)
 			ease(camera, cfg.FadeIn, { CFrame = camera.CFrame + toward.Unit * math.min(3.4, toward.Magnitude*.29) })
 		end
 	end
-	walkIn(payload.Gate)
-	Audio.play("Sprint", { pitch = 0.68, volume = 0.65 })
-	Juice.fovPunch(6, 0.42)
-	local fade = ease(curtain, cfg.FadeIn, { BackgroundTransparency = 0, BackgroundColor3 = Color3.fromRGB(6, 9, 24) })
+	if not recallTrip then
+		walkIn(payload.Gate)
+		Audio.play("Sprint", { pitch = 0.68, volume = 0.65 })
+		Juice.fovPunch(6, 0.42)
+	end
+	local fade = ease(curtain, if recallTrip then Config.Recall.FadeIn else cfg.FadeIn, { BackgroundTransparency = 0, BackgroundColor3 = Color3.fromRGB(6, 9, 24) })
 	if fade.Completed:Wait() ~= Enum.PlaybackState.Completed or not valid() then return end
 	ease(travelTitle, 0.42, { TextTransparency = 0, Position = UDim2.fromScale(0.5, 0.48) })
 	ease(line, 0.6, { Size = UDim2.fromOffset(136, 2) })

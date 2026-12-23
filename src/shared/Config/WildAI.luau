@@ -17,6 +17,11 @@ return {
 		Bark = "Aggressive",
 		Grumble = "Aggressive",
 		Void = "Aggressive",
+		Dewy = "Passive",
+		Chime = "Passive",
+		Wick = "Aggressive",
+		Loom = "Aggressive",
+		Eclipse = "Aggressive",
 	} :: { [string]: Temperament },
 	DefaultTemperament = "Passive" :: Temperament,
 
@@ -38,7 +43,8 @@ return {
 	AggroRadius = 13, -- studs do Domador até a criatura (borda do modelo). 20/12/2026: era 17 (dono: "só de passar já inicia")
 	AlertTime = 2.5, -- s do "!" até avançar: precisa PERMANECER perto (era 0,75). Sair do raio + folga cancela. PROVISÓRIO
 	AlertLeave = 4, -- folga além do AggroRadius para cancelar o alerta (13 + 4 = 17)
-	AggroGrace = 8, -- s sem ser atacado depois de uma luta acabar ou de chegar no bioma
+	AggroGrace = 8, -- s sem ser atacado depois de uma luta/domesticação acabar ou de chegar no bioma
+	BusyBubble = 22, -- studs em volta de quem luta/doma onde as outras não patrulham. PROVISÓRIO
 
 	-- Passiva.
 	FleeRadius = 20,

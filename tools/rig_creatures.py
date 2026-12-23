@@ -14,10 +14,7 @@ PIVOTS = {
     "Sylvar": dict(Crown=(0,.48,-.19), Foot=(.09,.31,-.25), Rear=(.09,.31,.09), Tail=(0,.36,.19)),
     # Amethyst Moon Guardian: lua, mangas do manto e cauda espectral.
     "Void": dict(Crown=(0,.8,0), Sleeve=(.24,.42,0), Tail=(0,.28,0)),
-    # Evoluções (Config/Evolution): "<Espécie>_<Estágio>".
-    "Mossy_Jovem": dict(Crown=(0,.62,-.1), Foot=(.22,.15,-.27), Rear=(.22,.15,.2), Tail=(0,.32,.36)),
-    # Leafwarden (Mossy Adulto): cabeça na frente, 4 patas grossas e a copa de árvore nas costas (osso Tail).
-    "Mossy_Adulto": dict(Crown=(0,.5,-.22), Foot=(.25,.22,-.34), Rear=(.25,.22,.25), Tail=(0,.58,.22)),
+    # Evoluções e espécies novas (21/12/2026): tools/rig_auto.py (Mossy_Jovem/Adulto foram trocados lá).
 }
 
 
@@ -61,18 +58,6 @@ def influence(name, point):
         if y < .25:
             return ("Foot" if z < 0 else "Rear")+side, 1-ramp(.08,.25,y)
         return "Crown", ramp(.55,.73,y)
-    if name == "Mossy_Adulto":
-        if y < .27 and x > .1:
-            return ("Foot" if z < -.05 else "Rear")+side, 1-ramp(.13,.27,y)
-        if z > .02 and y > .55:
-            return "Tail", ramp(.55,.72,y)*ramp(.02,.14,z)
-        return "Crown", ramp(.14,.26,-z)*ramp(.28,.4,y)
-    if name == "Mossy_Jovem":
-        if z > .33 and y > .2:
-            return "Tail", ramp(.33,.43,z)
-        if y < .2 and x > .08:
-            return ("Foot" if z < -.03 else "Rear")+side, 1-ramp(.08,.2,y)
-        return "Crown", ramp(.66,.8,y)
     if name == "Void":
         if x > .19 and y < .47:
             return "Sleeve"+side, ramp(.19,.31,x)*(1-ramp(.34,.47,y))

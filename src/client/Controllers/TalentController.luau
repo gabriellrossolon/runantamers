@@ -36,9 +36,13 @@ local rgb = Color3.fromRGB
 
 local DESIGN = Vector2.new(872, 528) -- tamanho de projeto do conteúdo do painel (escala para caber)
 local NODE = 50
-local BRANCH_WIDTH = (DESIGN.X - 24) / 3
-local function starPoint(tier: number, col: number): Vector2
-	return Vector2.new(BRANCH_WIDTH / 2 + (col - 2) * (if tier == 1 then 77 else 68), 30 + (tier - 1) * 94)
+-- Largura de um ramo: depende de quantos ramos a aba tem (Domador = 3, Elementos = 4).
+local function branchWidth(count: number): number
+	return (DESIGN.X - 12 * (count - 1)) / count
+end
+local BRANCH_WIDTH = branchWidth(3)
+local function starPoint(tier: number, col: number, width: number?): Vector2
+	return Vector2.new((width or BRANCH_WIDTH) / 2 + (col - 2) * (if tier == 1 then 77 else 68), 30 + (tier - 1) * 94)
 end
 
 type NodeView = {
@@ -72,6 +76,10 @@ local paths: { [string]: { [number]: { Frame } } } = {}
 local gates: { [string]: { [number]: TextLabel } } = {} -- ramo -> fileira -> selo "🔒 N"
 local branchSpent: { [string]: TextLabel } = {}
 local areas: { [string]: Frame } = {}
+-- Abas (Config.Talents.Pages): Domador e Elementos.
+local pageFrames: { [string]: Frame } = {}
+local pageTabs: { [string]: TextButton } = {}
+local currentPage = "Tamer"
 local selected: string? = nil
 local detail: {
 	Frame: Frame,
@@ -115,8 +123,8 @@ end
 local function openTier(r: { [string]: number }, branch: string): number
 	local spent = Talents.spent(r, branch)
 	local tier = 1
-	for t, need in Talents.TierPoints do
-		if spent >= need then
+	for t = 1, Talents.tiers(branch) do
+		if spent >= Talents.tierNeed(branch, t) then
 			tier = math.max(tier, t)
 		end
 	end
@@ -346,11 +354,16 @@ local function renderDetail()
 	detail.Rank.Text = Locale.t("talent.rank", { a = rank, b = node.Max })
 	detail.Desc.Text = Locale.t(`talent.desc.{node.Id}`)
 	local bits = {}
-	if rank > 0 then
-		table.insert(bits, Locale.t("talent.now", { v = valueText(node, rank) }))
-	end
-	if rank < node.Max then
-		table.insert(bits, Locale.t("talent.next", { v = valueText(node, rank + 1) }))
+	if node.Kind == "Passive" then
+		-- Passiva: não tem número por posto; mostra o que ela é e se já está ativa.
+		table.insert(bits, if rank > 0 then `✓ {Locale.t("talent.passiveOn")}` else `✦ {Locale.t("talent.passive")}`)
+	else
+		if rank > 0 then
+			table.insert(bits, Locale.t("talent.now", { v = valueText(node, rank) }))
+		end
+		if rank < node.Max then
+			table.insert(bits, Locale.t("talent.next", { v = valueText(node, rank + 1) }))
+		end
 	end
 	detail.Values.Text = table.concat(bits, "   →   ")
 	detail.Learn.Visible = true
@@ -360,7 +373,7 @@ local function renderDetail()
 		detail.Learn.Text = Locale.t("talent.maxed")
 	elseif why == "Locked" then
 		detail.Learn.Text = Locale.t("talent.lockedTier", {
-			n = Talents.TierPoints[node.Tier], branch = Locale.t(`talent.branch.{node.Branch}`),
+			n = Talents.tierNeed(node.Branch, node.Tier), branch = Locale.t(`talent.branch.{node.Branch}`),
 		})
 	elseif freePoints() <= 0 then
 		detail.Learn.Text = Locale.t("talent.needPoints")
@@ -416,7 +429,7 @@ local function render()
 			end
 			local gate = gates[id][tier]
 			gate.Visible = not on
-			gate.Text = `{spent}/{Talents.TierPoints[tier]}`
+			gate.Text = `{spent}/{Talents.tierNeed(id, tier)}`
 		end
 		local was = unlockedTiers[id]
 		if was and open > was then
@@ -518,14 +531,14 @@ local function buildPanel()
 	})
 	local back = Build.new("Frame", {
 		Position = UDim2.fromOffset(64, 33),
-		Size = UDim2.fromOffset(250, 18),
+		Size = UDim2.fromOffset(180, 18),
 		BackgroundTransparency = 1,
 		Parent = top,
 	})
 	xpFill = Art.bar(back, rgb(255, 200, 70), 0.2) :: any
 	xpText = Build.text({
-		Position = UDim2.fromOffset(322, 32),
-		Size = UDim2.fromOffset(150, 20),
+		Position = UDim2.fromOffset(250, 32),
+		Size = UDim2.fromOffset(112, 20),
 		Text = "",
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextColor3 = Theme.TextDim,
@@ -564,7 +577,7 @@ local function buildPanel()
 	pointsPill = Build.new("Frame", {
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -162, 0.5, 0),
-		Size = UDim2.fromOffset(200, 42),
+		Size = UDim2.fromOffset(172, 42),
 		BackgroundTransparency = 1,
 		Parent = top,
 	})
@@ -586,21 +599,64 @@ local function buildPanel()
 			BorderSizePixel = 0, Rotation = 45, BackgroundTransparency = random:NextNumber(0.32, 0.84), Parent = sky,
 		})
 	end
-	local columns = Build.new("Frame", {
-		Name = "Branches",
-		Position = UDim2.fromOffset(0, 66),
-		Size = UDim2.new(1, 0, 1, -66 - 124),
-		BackgroundTransparency = 1,
-		Parent = content,
-	}, { Build.list(Enum.FillDirection.Horizontal, 12) })
+	-- Uma faixa de ramos por aba; só a aba escolhida aparece.
+	local pageCount: { [string]: number } = {}
+	for _, branch in Talents.Branches do
+		pageCount[branch.Page] = (pageCount[branch.Page] or 0) + 1
+	end
+	for _, page in Talents.Pages do
+		pageFrames[page] = Build.new("Frame", {
+			Name = "Branches_" .. page,
+			Position = UDim2.fromOffset(0, 66),
+			Size = UDim2.new(1, 0, 1, -66 - 124),
+			BackgroundTransparency = 1,
+			Visible = page == currentPage,
+			Parent = content,
+		}, { Build.list(Enum.FillDirection.Horizontal, 12) })
+	end
+	-- Abas no topo, entre o XP e os pontos.
+	local tabs = Build.new("Frame", {
+		Name = "Tabs", Position = UDim2.fromOffset(372, 8), Size = UDim2.fromOffset(164, 40),
+		BackgroundTransparency = 1, Parent = top,
+	}, { Build.list(Enum.FillDirection.Horizontal, 6) })
+	for i, page in Talents.Pages do
+		local tab = Build.button({
+			Name = page, LayoutOrder = i, Text = Locale.t(`talent.page.{page}`),
+			Color = if page == currentPage then Theme.Gold else rgb(70, 74, 110),
+			Size = UDim2.fromOffset(79, 40), TextSize = 15, Parent = tabs,
+		}, function()
+			if currentPage == page then
+				return
+			end
+			currentPage = page
+			for p, frame in pageFrames do
+				frame.Visible = p == page
+			end
+			for p, button in pageTabs do
+				Build.setButtonColor(button, if p == page then Theme.Gold else rgb(70, 74, 110))
+			end
+			-- Troca com um deslize curto (só visual).
+			local frame = pageFrames[page]
+			frame.Position = UDim2.fromOffset(if i == 1 then -22 else 22, 66)
+			TweenService:Create(frame, Theme.Ease.Smooth, { Position = UDim2.fromOffset(0, 66) }):Play()
+			Build.pop(pageTabs[page], 0.12)
+			Audio.play("UiClick")
+		end)
+		pageTabs[page] = tab
+		Locale.Changed:Connect(function()
+			tab.Text = Locale.t(`talent.page.{page}`)
+		end)
+	end
 	for order, branch in Talents.Branches do
 		local id = branch.Id
+		local count = pageCount[branch.Page] or 3
+		local width = branchWidth(count)
 		local col = Build.new("Frame", {
 			Name = id,
 			LayoutOrder = order,
-			Size = UDim2.new(1 / 3, -8, 1, 0),
+			Size = UDim2.new(1 / count, -12 * (count - 1) / count, 1, 0),
 			BackgroundTransparency = 1,
-			Parent = columns,
+			Parent = pageFrames[branch.Page],
 		})
 		Build.new("Frame", {
 			Position = UDim2.fromOffset(12, 46), Size = UDim2.new(1, -24, 0, 2),
@@ -646,13 +702,13 @@ local function buildPanel()
 		areas[id] = area
 		-- Cada par converge no requisito da próxima fileira.
 		paths[id], gates[id] = {}, {}
-		for tier = 2, #Talents.TierPoints do
-			local hub = starPoint(tier - 1, 2) + Vector2.new(0, 47)
+		for tier = 2, Talents.tiers(id) do
+			local hub = starPoint(tier - 1, 2, width) + Vector2.new(0, 47)
 			local lines = {} :: { Frame }
 			paths[id][tier] = lines
 			for _, node in Talents.Nodes do
 				if node.Branch ~= id or (node.Tier ~= tier - 1 and node.Tier ~= tier) then continue end
-				local point = starPoint(node.Tier, node.Col)
+				local point = starPoint(node.Tier, node.Col, width)
 				local mid = (point + hub) / 2
 				local delta = point - hub
 				table.insert(lines, Build.new("Frame", {
@@ -683,7 +739,7 @@ local function buildPanel()
 		-- Nós.
 		for _, node in Talents.Nodes do
 			if node.Branch == id then
-				local point = starPoint(node.Tier, node.Col)
+				local point = starPoint(node.Tier, node.Col, width)
 				local pos = UDim2.fromOffset(point.X, point.Y)
 				local button = Build.new("TextButton", {
 					Name = node.Id,

@@ -12,21 +12,26 @@ local log = Log.new("Main")
 
 local ORDER = {
 	"StateController",
+	"VisualStyleController",
+	"DayNightController",
 	"MusicController",
 	"SettingsController",
 	"MovementController",
 	"CameraController",
 	"DodgeController",
 	"TamerController",
+	"LanternController",
 	"NotifyController",
 	"ForageController",
 	"WorldFxController",
 	"AmbienceController",
 	"BiomeGateController",
+	"RegionSignController",
 	"InventoryController",
 	"ShopController",
 	"HudController",
 	"MountController",
+	"RecallController",
 	"TalentController",
 	"PromptController",
 	"CaptureController",
@@ -37,13 +42,16 @@ local ORDER = {
 	"BestiaryController",
 	"DialogueController",
 	"NpcController",
+	"EggBagController",
 	"EggController",
+	"NestController",
 	"HospitalController",
 	"LabController",
 	"FusionController",
 	"EvolutionController",
 	"TutorialController",
 	"ResetController",
+	"DevGalleryController", -- só no Studio
 }
 
 Audio.preload()
@@ -52,6 +60,11 @@ Audio.preload()
 task.spawn(function()
 	local assets = ReplicatedStorage:WaitForChild("Assets", 10)
 	local creatures = assets and assets:FindFirstChild("Creatures")
+	-- Ovos e props da incubadora/ninho também (texturas do Meshy: sem isso o ovo aparece branco na 1ª vez).
+	local eggs = assets and assets:FindFirstChild("Eggs")
+	if eggs then
+		game:GetService("ContentProvider"):PreloadAsync(eggs:GetDescendants())
+	end
 	if creatures then
 		game:GetService("ContentProvider"):PreloadAsync(creatures:GetDescendants())
 	end

@@ -5,13 +5,17 @@
 -- Vida do selvagem = HpByRarity × bioma (Power) × tamanho (Multiplier).
 -- Vida da sua criatura = CreatureHpByRarity × bioma da espécie × tamanho.
 
+local STUN: { [string]: number } = { Common = 0.15, Uncommon = 0.13, Rare = 0.11, Epic = 0.09, Legendary = 0.07, Secret = 0.06 }
+
 return {
 	TeamSize = 3,
 	TeamPresets = 3, -- PROVISÓRIO: quantos times salvos no Estábulo
-	HpByRarity = { Common = 170, Uncommon = 320, Rare = 700, Epic = 2000, Legendary = 6000, Secret = 9000 }, -- luta de ~12-15 s com o time inicial; Épico+ exige criatura forte (PROVISÓRIO)
+	-- 21/12/2026: diferença entre raridades bem menor (antes 170 → 6000). O perigo vem do nível, da zona e
+	-- das estrelas do selvagem; a raridade ainda pesa, mas não sozinha. PROVISÓRIO.
+	HpByRarity = { Common = 170, Uncommon = 240, Rare = 320, Epic = 450, Legendary = 700, Secret = 900 },
 	DefeatReward = { Common = 12, Uncommon = 30, Rare = 80, Epic = 220, Legendary = 600, Secret = 1200 },
-	CreatureHpByRarity = { Common = 100, Uncommon = 130, Rare = 170, Epic = 230, Legendary = 320, Secret = 400 },
-	WildSlamDamage = { Common = 20, Uncommon = 30, Rare = 45, Epic = 70, Legendary = 110, Secret = 150 }, -- golpe avisado (× bioma)
+	CreatureHpByRarity = { Common = 100, Uncommon = 130, Rare = 160, Epic = 190, Legendary = 225, Secret = 260 }, -- 21/12/2026: mesma proporção da força (Rarities.BaseStrength): Lendário = 2,25× o Comum. PROVISÓRIO
+	WildSlamDamage = { Common = 20, Uncommon = 26, Rare = 32, Epic = 40, Legendary = 50, Secret = 58 }, -- golpe avisado (× zona × nível × estrelas). 21/12/2026: diferença menor. PROVISÓRIO
 	WildChipFraction = 0.08, -- dano por segundo convertido em dano por bote
 	CounterWindup = 0.24,
 	CounterPeriod = 1.35,
@@ -20,6 +24,15 @@ return {
 	CritMultiplier = 2,
 	TickInterval = 0.5, -- regeneração e atualização de vida
 	BasicPeriod = 1.35,
+	-- Energia Rúnica do Despertar (A3, docs/DESPERTAR.md). Vem de AÇÕES, não do tamanho do dano, para
+	-- Guardião e Suporte carregarem no ritmo do Assaltante. Só o Runan em campo carrega. PROVISÓRIO.
+	Awakening = {
+		Max = 100,
+		Basic = 2.5, -- por ataque básico que acerta (× ritmo do estilo: quem bate devagar ganha mais por golpe)
+		Skill = 7, -- por poder (Q/R/F) que acerta, cura ou dá efeito; UMA vez por uso (multi-acerto/zona não somam)
+		HurtPerPercent = 0.5, -- por 1% da vida máxima perdida
+		HurtCap = 15, -- máximo por golpe recebido
+	},
 	HeavyRadius = 11,
 	HeavyWindup = 1.55,
 	-- Fuga por afastamento (pedido do dono, 19/12/2026: "o raio tá muito curto, nem dá pra saber
@@ -28,7 +41,12 @@ return {
 	LeashDistance = 70,
 	LeashWarn = 0.8,
 	LeashGrace = 3,
-	StunThreshold = 0.3,
+	-- Vida em que o selvagem fica atordoado (pronto para executar), por raridade. Pedido do dono,
+	-- 22/12/2026: 30% fixo era alto demais; quanto mais raro, mais perto do fim. PROVISÓRIO.
+	StunThresholdByRarity = STUN,
+	stunThreshold = function(rarity: string?): number
+		return STUN[rarity or "Common"] or STUN.Common
+	end,
 	StunDuration = 9,
 	FinishHits = 2, -- apenas conjurações iniciadas após o atordoamento
 	DefeatDuration = 1.65,
@@ -80,8 +98,11 @@ return {
 		MaxHold = 8,
 		MinFlight = 0.24,
 		Cooldown = 0, -- sem recarga: o tempo de conjuração (ChargeTime) já limita (pedido do dono, 18/12/2026)
-		DamageFrac = 0.035, -- fração da vida máxima do selvagem
-		MinDamage = 3,
+		-- Dano FIXO do Pulso (dono, 21/12/2026: "transformar o dano do domador em valor fixo"). Antes era
+		-- 3,5% da vida máxima do selvagem, e o Domador derrubava Lendário cedo demais. As outras magias
+		-- usam este valor × Power delas (Config/Spells). Evolui pela maestria e pelos talentos; forma de
+		-- evoluir mais vem depois. PROVISÓRIO.
+		Damage = 4, -- 21/12/2026: × estrelas da magia (Config.Spells.Stars). Era 7 antes das estrelas.
 		Range = 80, -- alcance do projétil
 		Speed = 95, -- studs/s do projétil (o dano chega quando ele chega)
 		HitPadding = 1.5, -- folga da mira (studs além do tamanho do monstro)

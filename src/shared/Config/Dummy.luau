@@ -7,8 +7,8 @@
 return {
 	-- Vida mostrada na placa e na barra da luta. Quando esvazia, enche de novo na hora. PROVISÓRIO.
 	MaxHp = 2000,
-	-- A Faísca tira uma fração da vida máxima do alvo. No boneco, a conta usa esta vida de referência
-	-- (um selvagem comum da Floresta), senão a Faísca daria dano absurdo. PROVISÓRIO.
+	-- As reações elementais (Config/Reactions) tiram fração da vida máxima do alvo. No boneco, a conta usa
+	-- esta vida de referência (um selvagem comum da Floresta). O Pulso e as magias têm dano fixo. PROVISÓRIO.
 	SpellHp = 0, -- 0 = calcula (Formulas.wildMaxHp de um Comum, tamanho normal, Floresta)
 	-- Luta longa: só termina ao se afastar ou ao tocar em "Encerrar".
 	Timeout = 1800,

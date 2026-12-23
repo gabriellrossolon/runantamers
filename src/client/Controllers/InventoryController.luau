@@ -18,11 +18,13 @@ local Commands = require(script.Parent.Parent.Lib.Commands)
 local Locale = require(Shared.Locale)
 local Format = require(Shared.Util.Format)
 local Formulas = require(Shared.Util.Formulas)
-local CreatureVisual = require(Shared.CreatureVisual)
+local CreatureVisual = require(script.Parent.Parent.Lib.CreatureVisual)
+local FormFx = require(script.Parent.Parent.Lib.FormFx)
 local Theme = require(script.Parent.Parent.UI.Theme)
 local Build = require(script.Parent.Parent.UI.Build)
 local PanelLib = require(script.Parent.Parent.UI.Panel)
 local ElementBadge = require(script.Parent.Parent.UI.ElementBadge)
+local ClassBadge = require(script.Parent.Parent.UI.ClassBadge)
 local Art = require(script.Parent.Parent.UI.Art)
 local Audio = require(script.Parent.Parent.Lib.Audio)
 local VariantFx = require(script.Parent.Parent.Lib.VariantFx)
@@ -92,6 +94,7 @@ local function preview(parent: GuiObject, rec: any, spin: boolean, props: { [str
 	local radius = size.Magnitude / 2
 	model:PivotTo(CFrame.new(0, -size.Y / 2, 0) * CFrame.Angles(0, math.rad(if spin then 0 else 200), 0))
 	model.Parent = viewport
+	FormFx.preview(model)
 	local cam = Instance.new("Camera")
 	cam.FieldOfView = 38
 	cam.CFrame = CFrame.lookAt(Vector3.new(0, radius * 0.35, -radius * 2.8), Vector3.zero)
@@ -118,6 +121,8 @@ end
 local function pwrLine(parent: GuiObject, rec: any, pos: UDim2, size: UDim2, align: Enum.HorizontalAlignment)
 	local row = Build.new("Frame", { Name = "Pwr", Position = pos, Size = size, BackgroundTransparency = 1, Parent = parent },
 		{ Build.list(Enum.FillDirection.Horizontal, 3, align, Enum.VerticalAlignment.Center) })
+	-- Classe (Config/Classes) e elemento: a função e a afinidade lado a lado, para montar o time.
+	ClassBadge.icon(row, rec.Species, 19, { LayoutOrder = -1 })
 	local element = Formulas.elementOf(rec)
 	if element then
 		ElementBadge.set(ElementBadge.new(row, 18, { LayoutOrder = 0 }), element)
@@ -381,10 +386,14 @@ function InventoryController.refreshDetail()
 	end
 	local id = selectedId :: string
 	local slot = table.find(data.Equipped, id)
-	label({ Position = UDim2.fromOffset(12, 6), Size = UDim2.new(0.34, 0, 0, 26), Text = VariantFx.name(rec.Species, rec.Element),
+	-- Brasão da classe antes do nome; o nome da classe abre a linha de baixo, na cor dela.
+	local class = Config.Classes.of(rec.Species)
+	ClassBadge.icon(detail, rec.Species, 28, { Position = UDim2.fromOffset(8, 5) })
+	label({ Position = UDim2.fromOffset(if class then 40 else 12, 6), Size = UDim2.new(0.34, if class then -28 else 0, 0, 26), Text = VariantFx.name(rec.Species, rec.Element),
 		TextColor3 = nameColor(rec), MaxTextSize = 24, TextXAlignment = Enum.TextXAlignment.Left, Parent = detail })
-	label({ Position = UDim2.fromOffset(12, 32), Size = UDim2.new(0.42, 0, 0, 18),
-		Text = `{t("rarity." .. Formulas.rarityOf(rec))}  ·  {t("size." .. rec.Size)}  ·  {t("inv.lvl", { n = rec.Level or 1 })}`,
+	local classText = if class then `<font color="#{class.Color:Lerp(Color3.new(1, 1, 1), 0.3):ToHex()}">{t("class." .. class.Id)}</font>  ·  ` else ""
+	label({ Position = UDim2.fromOffset(12, 32), Size = UDim2.new(0.42, 0, 0, 18), RichText = true,
+		Text = `{classText}{t("rarity." .. Formulas.rarityOf(rec))}  ·  {t("size." .. rec.Size)}  ·  {t("inv.lvl", { n = rec.Level or 1 })}`,
 		TextColor3 = Theme.TextDim, MaxTextSize = 15, Font = Theme.FontBody, TextXAlignment = Enum.TextXAlignment.Left, Parent = detail })
 	-- Atributos (cor = nota do Potencial daquele atributo).
 	local stats = Formulas.stats(rec)

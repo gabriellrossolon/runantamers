@@ -1,6 +1,7 @@
 --!strict
 -- Ícones em uma grade de 40 px. Compartilham o mesmo traço e não dependem de fontes de emoji.
 local Build = require(script.Parent.Build)
+local Art = require(script.Parent.Art)
 local Glyph = {}
 type Path = {number}
 local paths: {[string]: {Path}} = {
@@ -61,6 +62,22 @@ local paths: {[string]: {Path}} = {
 	Spell = {{20,7,30,20,20,33,10,20,20,7},{20,16,23,20,20,24,17,20,20,16},{8,12,12,9},{28,31,32,28}},
 }
 
+-- Repertório compartilhado (docs/PODERES.md): reusam traços que já combinam com o golpe.
+-- Ícone próprio de cada poder vem do GPT (docs/UI_ARTE.md, Lote 9).
+for id, base in {
+	Strike = "Branch", Claws = "Rift", PowerShot = "StarBeam", Volley = "Gust", Fan = "QuillFan",
+	VenomShot = "Spore", LifeSeed = "Seed", ThornShell = "BudShell", Snare = "RootSnare", Curse = "VoidHex",
+	PressureJet = "StWet", Harmony = "Heal", Quake = "Pebble", Fury = "ForestFury", GiantWeb = "Vines",
+	ToxicBurst = "FungalBlast", Symphony = "ElArcane", Tide = "ElAbyssal", DrainBeam = "AbyssBeam",
+	Explosion = "Burst", Bombard = "Rockfall",
+	-- Despertares Rúnicos (A3). Arte própria fica para o GPT (docs/PROMPT_GPT_VISUAL_A3.md).
+	RootBastion = "BarkSkin", BloomFortress = "BudShell", AncientHeart = "SapGuard", Earthquake = "Rockfall",
+	Pestilence = "ToxicCloud", SilkCocoon = "Vines", SacredGrove = "Garden", GrandConcert = "ElArcane",
+	WindDance = "Dash", SwiftTide = "ElAbyssal", VoidCollapse = "VoidHex", Supernova = "Nova", Moonfall = "ElAstral",
+} do
+	paths[id] = paths[base]
+end
+
 export type Style = {
 	Color: Color3?,
 	Thickness: number?,
@@ -100,6 +117,14 @@ function Glyph.set(layer: Frame, name: string, style: Style?)
 	end
 	local st: Style = style or {}
 	local z = st.ZIndex or layer.ZIndex
+	-- Poder com arte própria (Lote 9, UiArt "Skill_<Id>"): o medalhão substitui os traços.
+	if Art.has("Skill_" .. name) then
+		Art.icon("Skill_" .. name, {
+			Name = "Stroke", AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5),
+			Size = UDim2.fromScale(1.3, 1.3), ZIndex = z + 1, Parent = layer,
+		})
+		return
+	end
 	local width = st.Thickness or 2.5
 	local round = st.Round == true
 	if st.Outline then

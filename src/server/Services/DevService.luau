@@ -6,6 +6,7 @@
 -- e dá uma criatura (Creature = { Species, Variant?, Size?, Level?, Stars? }), por exemplo uma variante elemental;
 -- SkipTutorial = true pula o tutorial principal; Tips = false zera as dicas opcionais vistas;
 -- Xp = n dá XP ao time equipado (mesmo caminho de uma vitória); TamerXp = n dá XP ao Domador.
+-- Clock = h muda a hora do mundo (dia e noite) para todos do servidor.
 
 local RunService = game:GetService("RunService")
 
@@ -39,6 +40,7 @@ function DevService.Start()
 		end
 		-- Zera o que os serviços guardam fora do perfil: time, líder, vida, árvore, ovo.
 		require(script.Parent.EggService).forget(player)
+		require(script.Parent.NestService).reset(player)
 		require(script.Parent.TeamService).forget(player)
 		require(script.Parent.TamerService).forget(player)
 		require(script.Parent.TalentService).republish(player)
@@ -115,8 +117,47 @@ function DevService.Start()
 			end
 			TeamService.Changed:Fire(player)
 		end
+		-- FaintSlot = n: desmaia só o Runan da vaga n do time (testar a essência de desmaiado).
+		if type(args.FaintSlot) == "number" then
+			local id = data.Equipped[math.floor(args.FaintSlot)]
+			if id and data.Creatures[id] then
+				local TeamService = require(script.Parent.TeamService) :: any
+				TeamService.damage(player, id, TeamService.hp(player, id))
+				TeamService.Changed:Fire(player)
+			end
+		end
 		if type(args.Xp) == "number" and args.Xp > 0 then
 			require(script.Parent.TeamService).grantXp(player, math.min(args.Xp, 10 ^ 6))
+		end
+		-- Ovos (Config.Eggs): Eggs = { Forest = 2, ... } põe na bolsa; EggsReady = true termina as incubações;
+		-- Incubators = n libera até a n-ésima; Nests = true zera as recargas e refaz os ninhos.
+		if type(args.Eggs) == "table" then
+			local EggService = require(script.Parent.EggService) :: any
+			for id, n in args.Eggs do
+				if Config.Eggs.Types[id] and type(n) == "number" and n == n then
+					for _ = 1, math.clamp(math.floor(n), 0, Config.Eggs.BagMax) do
+						if not EggService.grantEgg(player, id, "Dev") then
+							break
+						end
+					end
+				end
+			end
+		end
+		if args.EggsReady == true then
+			for _, slot in data.Eggs.Slots do
+				slot.Ends = os.time()
+			end
+		end
+		if type(args.Incubators) == "number" and args.Incubators == args.Incubators then
+			data.Eggs.Unlocked = math.clamp(math.floor(args.Incubators), 1, #Config.Eggs.Incubators.Unlock)
+		end
+		if args.Nests == true then
+			require(script.Parent.NestService).reset(player)
+		end
+		-- Clock = h (0..24): muda a hora do mundo para todos (Config.DayNight), para testar dia e noite.
+		if type(args.Clock) == "number" and args.Clock == args.Clock then
+			local WorldClock = require(Shared.Util.WorldClock) :: any
+			workspace:SetAttribute("ClockOffset", WorldClock.offsetFor(args.Clock % 24))
 		end
 		SyncService.push(player)
 	end)

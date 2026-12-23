@@ -12,7 +12,8 @@ local Net = require(Shared.Net)
 local Commands = require(script.Parent.Parent.Lib.Commands)
 local Locale = require(Shared.Locale)
 local Format = require(Shared.Util.Format)
-local CreatureVisual = require(Shared.CreatureVisual)
+local CreatureVisual = require(script.Parent.Parent.Lib.CreatureVisual)
+local FormFx = require(script.Parent.Parent.Lib.FormFx)
 local Theme = require(script.Parent.Parent.UI.Theme)
 local Build = require(script.Parent.Parent.UI.Build)
 local HudLayout = require(script.Parent.Parent.UI.HudLayout)
@@ -37,12 +38,15 @@ local VariantFx = require(script.Parent.Parent.Lib.VariantFx)
 local StarFx = require(script.Parent.Parent.Lib.StarFx)
 local ElementBadge = require(script.Parent.Parent.UI.ElementBadge)
 local Art = require(script.Parent.Parent.UI.Art)
+local ClassBadge = require(script.Parent.Parent.UI.ClassBadge)
+local EnemyPlate = require(script.Parent.Parent.UI.EnemyPlate)
 -- Tinta da moldura do painel do inimigo comum (o dourado puro fica para o chefe).
 local ENEMY_TINT = Color3.fromRGB(255, 170, 160)
 
 type Card = {
 	Frame: TextButton,
 	Name: TextLabel,
+	Class: ImageLabel, -- brasão da classe (Config/Classes)
 	Fill: GuiObject,
 	Skin: ImageLabel, -- moldura de carta (UiArt "Card"), tingida conforme o estado
 	HpText: TextLabel,
@@ -63,6 +67,9 @@ type Card = {
 	LastLevel: number?,
 	LastId: string?,
 	Stars: TextLabel,
+	Energy: UIStroke, -- anel da Energia Rúnica (Despertar)
+	EnergyRing: Frame,
+	LastEnergy: number,
 }
 local Deck = require(script.Parent.Parent.UI.CombatDeck)
 local Dodge = require(script.Parent.DodgeController)
@@ -85,6 +92,9 @@ local enemyGhost: Frame
 local enemyHp: TextLabel
 local enemyTimer: Frame
 local cue: TextLabel
+-- Âncora do aviso de combate: embaixo da barra do chefe ou sozinha no topo (selvagem comum usa a
+-- placa em cima da cabeça, EnemyPlate).
+local cueAnchor: Frame
 local timer: Frame
 local cards: { Card } = {}
 -- Selo "PWR do Time" sobre as cartas (soma do PWR de cada Runan, o requisito dos portais).
@@ -92,6 +102,7 @@ local teamPwr: { Frame: Frame, Value: TextLabel, Shown: number?, Tween: Tween? }
 local buttons: { [string]: ActionButton } = {}
 local inputContext: InputContext
 local teamContext: InputContext
+local awakenContext: InputContext
 local shownBattle: boolean? = nil
 local state: any = nil
 local enemyConn: RBXScriptConnection? = nil
@@ -149,7 +160,7 @@ local function useSkill(slot: number)
 		return
 	end
 	if press(buttons[`Skill{slot}`]) then
-		Audio.play("UiClick", { pitch = if slot == 3 then 0.8 elseif slot == 2 then 0.95 else 1.1 })
+		Audio.play("UiClick", { pitch = if slot == 4 then 0.65 elseif slot == 3 then 0.8 elseif slot == 2 then 0.95 else 1.1 })
 		Commands.castSkill(slot)
 		heldBeam = if isBeam(slot) then slot else nil
 	end
@@ -491,6 +502,7 @@ local function setPortrait(card: Card, species: string, variant: string?, stage:
 	local _, size = model:GetBoundingBox()
 	model:PivotTo(CFrame.new(0, -size.Y / 2, 0))
 	model.Parent = card.Viewport
+	FormFx.preview(model)
 	local cam = card.Viewport.CurrentCamera or Instance.new("Camera")
 	cam.FieldOfView = 35
 	local r = size.Magnitude / 2
@@ -540,13 +552,15 @@ local function makeCard(index: number): Card
 	Build.text({ Size = UDim2.fromScale(1, 1), Text = tostring(index), MaxTextSize = 14, ZIndex = 5, Parent = key })
 	local name = Build.text({
 		Name = "Species",
-		Size = UDim2.new(1, -106, 0, 18),
-		Position = UDim2.fromOffset(62, 6),
+		Size = UDim2.new(1, -133, 0, 18), -- 6 px de folga antes do selo de estrelas
+		Position = UDim2.fromOffset(82, 6),
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Text = "",
 		MaxTextSize = 18,
 		Parent = frame,
 	})
+	-- Brasão da classe antes do nome (só na carta grande; a compacta não tem nome).
+	local class = Art.icon(nil, { Name = "ClassIcon", Position = UDim2.fromOffset(60, 3), Size = UDim2.fromOffset(21, 21), ZIndex = 4, Parent = frame })
 	local back = Build.new("Frame", {
 		Name = "HpBack",
 		Size = UDim2.new(1, -72, 0, 13),
@@ -657,9 +671,17 @@ local function makeCard(index: number): Card
 	local signal = Build.stroke(Theme.Gold, 3)
 	signal.Enabled = false
 	signal.Parent = portraitBg
+	-- Energia Rúnica deste Runan (Despertar): anel dourado em volta do retrato, enche de baixo para cima.
+	local energyRing = Build.new("Frame", {
+		Name = "EnergyRing", Position = UDim2.fromOffset(4, 4), Size = UDim2.fromOffset(56, 56),
+		BackgroundTransparency = 1, Visible = false, ZIndex = 2, Parent = frame,
+	}, { Build.corner(UDim.new(1, 0)) })
+	local energy = Build.stroke(Color3.fromRGB(255, 214, 110), 2.5)
+	energy.Parent = energyRing
+	Build.new("UIGradient", { Rotation = -90, Parent = energy })
 	local element = ElementBadge.new(portraitBg, 24, { Position = UDim2.new(1, -17, 1, -17), ZIndex = 5 })
 	local edge = ElementBadge.arrow(portraitBg, 22, { Position = UDim2.new(1, -14, 0, -8), ZIndex = 6 })
-	return { Frame = frame, Skin = skin, Signal=signal, SwapTime=swapTime, Name = name, Fill = fill, HpText = hpText, Leader = leader, Viewport = viewport, Model = nil, Species = nil, LastHp = nil, WasActive = false, Element = element, Edge = edge, Level = level, Xp = xp, XpText = xpText, LastLevel = nil, LastId = nil, Stars = stars }
+	return { Energy = energy, EnergyRing = energyRing, LastEnergy = -1, Frame = frame, Skin = skin, Signal=signal, SwapTime=swapTime, Name = name, Class = class, Fill = fill, HpText = hpText, Leader = leader, Viewport = viewport, Model = nil, Species = nil, LastHp = nil, WasActive = false, Element = element, Edge = edge, Level = level, Xp = xp, XpText = xpText, LastLevel = nil, LastId = nil, Stars = stars }
 end
 
 -- Nível + barra de XP da carta. Subir de nível: a barra enche, estoura em dourado
@@ -720,6 +742,16 @@ local function hpColors(frac: number): (Color3, Color3)
 	return Color3.fromRGB(140, 255, 140), Color3.fromRGB(60, 190, 90)
 end
 
+-- Barra do topo só no chefe; o selvagem comum usa a placa em cima da cabeça (EnemyPlate).
+local function showEnemyPanel()
+	local inBattle = state ~= nil and state.InBattle == true
+	enemyBar.Visible = inBattle and bossFight
+	cueAnchor.Visible = inBattle
+	if fit then
+		fit()
+	end
+end
+
 -- Barra do inimigo (lê HP/MaxHP dos atributos do modelo selvagem).
 local function bindEnemy(spawnId: string?)
 	if enemyElementConn then
@@ -733,15 +765,18 @@ local function bindEnemy(spawnId: string?)
 	enemySpawn = spawnId
 	bossFight = false
 	regalia.Visible = false
-	if not spawnId then
-		return
-	end
-	local model = WorldFx.wildModel(spawnId)
+	local model = if spawnId then WorldFx.wildModel(spawnId) else nil
 	if not model then
+		EnemyPlate.unbind()
+		showEnemyPanel()
 		return
 	end
 	local rarity = Config.Rarities[(model:GetAttribute("Rarity") :: string?) or "Common"]
 	local variant = model:GetAttribute("Variant") :: string?
+	local stunMark = enemyFill.Parent and enemyFill.Parent:FindFirstChild("StunMark") :: Frame?
+	if stunMark then
+		stunMark.Position = UDim2.fromScale(Config.Combat.stunThreshold(rarity.Id), 0.5)
+	end
 	local lvl = model:GetAttribute("Level") :: number?
 	local lvlBit = if lvl then `  •  {Locale.t("lvl.short", { n = lvl })}` else ""
 	local starBit = `{StarFx.rich(model:GetAttribute("Stars") :: number?)} `
@@ -760,6 +795,15 @@ local function bindEnemy(spawnId: string?)
 	ElementBadge.set(enemyElement, model:GetAttribute("Element") :: string?)
 	bossFight = model:GetAttribute("Miniboss") == true
 	regalia.Visible = bossFight
+	if bossFight then
+		EnemyPlate.unbind()
+	else
+		-- Placa em cima da cabeça: nome curto (estrelas, nome, nível); a raridade fica na cor.
+		local plateName = if model:GetAttribute("Dummy") then Locale.t("dummy.name")
+			else `{starBit}{if variant then VariantFx.name(model:GetAttribute("Species") :: string, variant) else model:GetAttribute("Species")}{lvlBit}`
+		EnemyPlate.bind(model, plateName, enemyName.TextColor3)
+	end
+	showEnemyPanel()
 	local skin = enemyBar:FindFirstChild("Skin") :: ImageLabel?
 	if skin then
 		skin.ImageColor3 = if bossFight then Color3.new(1, 1, 1) else ENEMY_TINT
@@ -772,7 +816,7 @@ local function bindEnemy(spawnId: string?)
 		enemyHp.Text = `{math.ceil(hp)} / {max}`
 		enemyFill.Size = UDim2.fromScale(frac, 1)
 		TweenService:Create(enemyGhost, TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Size = UDim2.fromScale(frac, 1) }):Play()
-		local stunned = frac <= Config.Combat.StunThreshold + 0.001 and not model:GetAttribute("Dummy")
+		local stunned = frac <= Config.Combat.stunThreshold(model:GetAttribute("Rarity") :: string?) + 0.001 and not model:GetAttribute("Dummy")
 		local g = enemyFill:FindFirstChildOfClass("UIGradient")
 		if g then
 			g.Color = if stunned then ColorSequence.new(Color3.fromRGB(255, 235, 130), Theme.Gold) else ColorSequence.new(Color3.fromRGB(255, 120, 110), Color3.fromRGB(190, 40, 60))
@@ -786,7 +830,7 @@ local function bindEnemy(spawnId: string?)
 					else ColorSequence.new(Color3.fromRGB(194,251,96),Color3.fromRGB(27,156,93))
 			end
 		end
-		if not first then
+		if not first and bossFight then
 			Build.shake(enemyBar, 3)
 		end
 		first = false
@@ -813,8 +857,7 @@ local function render()
 	if shownBattle ~= inBattle or teamCount ~= count then
 		teamCount = count
 		shownBattle = inBattle
-		enemyBar.Visible = inBattle
-		fit()
+		showEnemyPanel()
 	end
 	deck.Pet.Visible = inBattle and not state.Stunned
 	deck.Player.Visible = true
@@ -845,6 +888,8 @@ local function render()
 			-- Elemento e vantagem contra o selvagem da luta (Config/Elements).
 			local element = member.Element or (Config.Species.ById[member.Species] and Config.Species.ById[member.Species].Element)
 			ElementBadge.set(card.Element, element)
+			ClassBadge.set(card.Class, member.Species)
+			card.Class.Visible = card.Class.Visible and card.Name.Visible -- compacta: sem brasão
 			local enemy = if inBattle and state and state.SpawnId then WorldFx.wildModel(state.SpawnId) else nil
 			local relation = if enemy then Config.Elements.relation(element, enemy:GetAttribute("Element") :: string?) else nil
 			if relation ~= card.Edge:GetAttribute("Relation") then
@@ -925,6 +970,63 @@ local function render()
 		if id then Glyph.set(b.Icon,id) end
 		b.Name.Text = if id then Locale.t(`skill.{id}`) else ""
 	end
+	-- Despertar Rúnico do Runan ativo (docs/DESPERTAR.md).
+	local awaken = buttons.Skill4
+	local awakenId = if rec then Config.Skills.AwakeningBySpecies[rec.Species] else nil
+	awaken.Root.Visible = inBattle and awakenId ~= nil
+	awakenContext.Enabled = inputContext.Enabled and awakenId ~= nil
+	if awakenId and awaken.Root:GetAttribute("Skill") ~= awakenId then
+		awaken.Root:SetAttribute("Skill", awakenId)
+		Glyph.set(awaken.Icon, awakenId)
+	end
+	awaken.Name.Text = if awakenId then Locale.t(`skill.{awakenId}`) else ""
+end
+
+-- Medidor de Energia Rúnica no medalhão do Despertar: o anel dourado enche no sentido horário, a % fica
+-- pequena em cima (não tapa o ícone) e as fagulhas correm na ponta do anel. Vazio: ícone apagado.
+-- A 100%: pop, flash, som, brilho pulsando atrás. Atordoado: bloqueado (relógio escuro por cima).
+local motes: {Frame} = {}
+local function tickAwaken(t: number)
+	local b = buttons.Skill4
+	if not b.Root.Visible then
+		b.Ready = false
+		return
+	end
+	local max = Config.Combat.Awakening.Max
+	local energy = if state.Energy and state.Active then state.Energy[state.Active] or 0 else 0
+	local fill = math.clamp(energy / max, 0, 1)
+	local full = energy >= max
+	local ready = full and not state.Stunned
+	if b.Energy then b.Energy.Set(fill) end
+	b.Shade.Visible = state.Stunned == true
+	if b.Radial then b.Radial.Set(if state.Stunned then 1 else 0) end
+	if b.Percent then b.Percent.Text = if full then "" else `{math.floor(fill * 100)}%` end
+	b.Timer.Text = ""
+	-- Fagulhas na ponta do anel (raio 0,6 do medalhão, igual ao anel).
+	for i, mote in motes do
+		mote.Visible = fill > 0 and not full and not state.Stunned
+		if mote.Visible then
+			local a = (t * 1.6 + i * .2) % 1
+			local angle = (fill - .025 * i) * math.pi * 2
+			local r = .6 + .05 * a
+			mote.Position = UDim2.fromScale(.5 + r * math.sin(angle), .5 - r * math.cos(angle))
+			mote.BackgroundTransparency = .15 + .8 * a
+		end
+	end
+	-- Ícone apagado até encher; cheio, aceso.
+	local art = b.Icon:FindFirstChildWhichIsA("ImageLabel")
+	if art then art.ImageColor3 = if full then Color3.new(1, 1, 1) else Color3.new(.45, .45, .5) end
+	if ready and not b.Ready then
+		Build.pop(b.Root, 0.3)
+		Build.flash(b.Icon.Parent :: Frame, Theme.Gold, 0.45)
+		Audio.play("Sparkle", { pitch = 1.25, volume = 0.6 })
+	end
+	b.Ready = ready
+	b.Icon.Visible = true
+	if b.Glow then b.Glow.ImageTransparency = if ready then .35 + .25 * math.sin(t * 5) else 1 end
+	b.Ring.Color = b.Accent
+	b.Ring.Transparency = if ready then 0 else .55
+	b.Ring.Thickness = if ready then 2.4 + math.sin(t * 6) * 0.8 else 1.5
 end
 
 local function tickButton(b: ActionButton, untilT: number, total: number)
@@ -933,7 +1035,8 @@ local function tickButton(b: ActionButton, untilT: number, total: number)
 	local ready = remaining <= 0 and not blocked
 	local frac = if blocked then 1 else math.clamp(remaining / math.max(total, 0.01), 0, 1)
 	b.Shade.Visible = frac > 0
-	local g = b.Shade:FindFirstChildOfClass("UIGradient")
+	if b.Radial then b.Radial.Set(frac) end -- medalhão do Runan: relógio
+	local g = if b.Radial then nil else b.Shade:FindFirstChildOfClass("UIGradient")
 	if g and frac > 0 and math.abs(b.LastFraction - frac) >= .01 then
 		b.LastFraction = frac
 		local f = math.clamp(frac, 0.001, 0.998)
@@ -949,10 +1052,79 @@ local function tickButton(b: ActionButton, untilT: number, total: number)
 		Build.pop(b.Root, 0.08)
 		if b ~= buttons.Spell then Audio.play("UiHover", { pitch = 1.3, volume = 0.28 }) end
 	end
+	if b.Radial then
+		-- Medalhão: o ícone fica sempre à vista (o relógio escurece por cima); pronto = brilho rápido atrás.
+		if ready and not b.Ready and b.Glow then
+			local glow = b.Glow
+			glow.ImageTransparency = .2
+			TweenService:Create(glow, TweenInfo.new(.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { ImageTransparency = 1 }):Play()
+		end
+		b.Ready = ready
+		b.Ring.Transparency = if ready then .15 else .7
+		b.Ring.Thickness = if ready then 2 else 1.5
+		return
+	end
 	b.Ready = ready
 	b.Ring.Transparency = if ready then .28 else .84
 	b.Ring.Thickness = if ready then 1.5 else 1
 	b.Icon.Visible = ready
+end
+
+-- Efeitos de equipe ativos (Config/Classes): triângulos com o tempo que falta, acima das cartas.
+-- Lê Tm<Efeito> do jogador (o servidor escreve). Entra com pop, pisca nos 2 s finais e sai encolhendo.
+-- Depois dos efeitos de equipe, os que a artimanha do selvagem pôs no seu Runan (Fd<Efeito>, Config/WildTricks):
+-- mesmo formato, com fundo vermelho de alerta e um tranco ao chegar.
+local buffRow: Frame = nil :: any
+local buffIcons: { [string]: { Frame: Frame, Scale: UIScale, Time: TextLabel, Exit: boolean } } = {}
+local BUFF_ROWS: { { Key: string, Attr: string, Icon: string, Debuff: boolean } } = {}
+for _, effect in Config.Classes.TeamOrder do
+	table.insert(BUFF_ROWS, { Key = effect, Attr = "Tm" .. effect, Icon = "Fx_" .. effect, Debuff = false })
+end
+for _, effect in Config.WildTricks.FoeOrder do
+	table.insert(BUFF_ROWS, { Key = "Foe" .. effect, Attr = "Fd" .. effect, Icon = Config.WildTricks.FoeIcon[effect], Debuff = true })
+end
+local function tickBuffs(now: number)
+	for i, row in BUFF_ROWS do
+		local effect = row.Key
+		local at = localPlayer:GetAttribute(row.Attr)
+		local left = if type(at) == "number" then at - now else 0
+		local item = buffIcons[effect]
+		if left > 0 and (not item or item.Exit) then
+			if item then item.Frame:Destroy() end
+			local frame = Build.new("Frame", { Name = effect, Size = UDim2.fromOffset(30, 38), BackgroundTransparency = 1, LayoutOrder = i, Parent = buffRow })
+			local scale = Build.new("UIScale", { Scale = 0.2, Parent = frame })
+			if row.Debuff then
+				local red = Config.WildTricks.FoeColor[string.sub(effect, 4)] or Theme.Bad
+				-- Fora do layout (filho do quadro), para o tranco de chegada poder mexer na posição.
+				local alert = Build.new("Frame", { Name = "Alert", Size = UDim2.fromOffset(30, 30), BackgroundColor3 = Color3.fromRGB(70, 14, 22),
+					BackgroundTransparency = 0.15, Parent = frame }, { Build.corner(UDim.new(1, 0)), Build.stroke(red, 2, 0) })
+				Art.icon(row.Icon, { Position = UDim2.fromOffset(3, 3), Size = UDim2.fromOffset(24, 24), ZIndex = 2, Parent = alert })
+				task.delay(0.3, function() Build.shake(alert, 5) end)
+			else
+				Art.icon(row.Icon, { Size = UDim2.fromOffset(30, 30), Parent = frame })
+			end
+			local time = Build.text({ Name = "Time", Position = UDim2.fromOffset(0, 27), Size = UDim2.fromOffset(30, 12), Text = "",
+				MaxTextSize = 12, TextStrokeTransparency = 0.2, Parent = frame })
+			TweenService:Create(scale, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+			item = { Frame = frame, Scale = scale, Time = time, Exit = false }
+			buffIcons[effect] = item
+		end
+		if item and left > 0 then
+			item.Time.Text = string.format("%ds", math.ceil(left))
+			-- Últimos 2 s: pisca para avisar que vai acabar.
+			item.Frame.Visible = left > 2 or math.sin(os.clock() * 14) > -0.4
+		elseif item and not item.Exit then
+			item.Exit = true
+			item.Frame.Visible = true
+			local frame = item.Frame
+			local out = TweenService:Create(item.Scale, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0 })
+			out.Completed:Once(function()
+				if buffIcons[effect] and buffIcons[effect].Frame == frame then buffIcons[effect] = nil end
+				frame:Destroy()
+			end)
+			out:Play()
+		end
+	end
 end
 
 local function tick()
@@ -961,6 +1133,7 @@ local function tick()
 	local t = os.clock()
 	local now = serverNow()
 	if not state then return end
+	tickBuffs(now)
 	Specials.tick(state,now,tickButton)
 	showCharge()
 	-- Executar fica no meio da tela, junto de Domar (PromptController); o botão do canto some.
@@ -989,6 +1162,27 @@ local function tick()
 			card.Signal.Color = if ready then Theme.Energy else Theme.Bad
 			card.Signal.Thickness = 2.7 + math.sin(t * 17)
 		end
+		-- Energia Rúnica de cada Runan (anel do retrato; só na luta e com carga).
+		local member = state.Team[i]
+		local e = if state.InBattle and state.Energy and member then state.Energy[member.Id] or 0 else 0
+		local ef = math.clamp(e / Config.Combat.Awakening.Max, 0, 1)
+		card.EnergyRing.Visible = ef > 0 and card.Frame.Visible
+		if card.EnergyRing.Visible then
+			if math.abs(card.LastEnergy - ef) >= .005 then
+				card.LastEnergy = ef
+				local f = math.clamp(ef, 0.001, 0.998)
+				local g = card.Energy:FindFirstChildOfClass("UIGradient") :: UIGradient
+				g.Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0),
+					NumberSequenceKeypoint.new(f, 0),
+					NumberSequenceKeypoint.new(math.min(f + 0.001, 1), 1),
+					NumberSequenceKeypoint.new(1, 1),
+				})
+			end
+			card.Energy.Thickness = if ef >= 1 then 2.5 + math.sin(t * 6 + i) * 0.9 else 2.5
+		else
+			card.LastEnergy = -1
+		end
 		card.SwapTime.Visible = down == true or (swap > 0 and not card.WasActive)
 		if card.SwapTime.Visible then card.SwapTime.Text = if down then "Zzz" else string.format("%.1f",swap) end
 		if card.Model and card.Model.Parent then
@@ -1002,6 +1196,7 @@ local function tick()
 		local skill = skills[slot] and Config.Skills.ById[skills[slot]]
 		tickButton(buttons[`Skill{slot}`], state[`Cd{slot}`] or 0, if skill then skill.Cooldown else 1)
 	end
+	tickAwaken(t)
 	tickButton(buttons.Spell, state.Spell or 0, Config.Combat.Spell.Cooldown)
 	tickButton(buttons.Dodge, Dodge.readyAt(), Dodge.cooldown())
 	local dir: Vector3? = nil
@@ -1141,6 +1336,7 @@ local function tick()
 	enemyClock.TextColor3 = if left < 10 then Theme.Bad else Theme.Text
 	enemyTimer.Size = UDim2.fromScale(math.clamp(left / (if bossFight then Config.Runebark.Timeout else Config.Combat.BattleTimeout), 0, 1), 1)
 	enemyTimer.BackgroundColor3 = if left < 10 then Theme.Bad else Theme.Gold
+	EnemyPlate.tick(left, if bossFight then Config.Runebark.Timeout else Config.Combat.BattleTimeout, training)
 end
 
 function BattleController.state(): any
@@ -1150,6 +1346,9 @@ end
 function BattleController.Init()
 	Feedback.init(spell.ChargeHits)
 	gui = Build.new("ScreenGui", { Name = "Battle", ResetOnSpawn = false, IgnoreGuiInset = false, DisplayOrder = 8, Parent = localPlayer:WaitForChild("PlayerGui") })
+	gui:GetPropertyChangedSignal("Enabled"):Connect(function()
+		EnemyPlate.setEnabled(gui.Enabled)
+	end)
 	root = Build.new("Frame", {
 		Name="Root", Size=UDim2.fromScale(1,1), BackgroundTransparency=1, Visible=false, Parent=gui,
 	})
@@ -1171,6 +1370,8 @@ function BattleController.Init()
 		local value = Build.text({ Name = "Value", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 2), Size = UDim2.new(0.45, 0, 1, -4),
 			TextXAlignment = Enum.TextXAlignment.Right, Text = "0", TextColor3 = Color3.fromRGB(255, 196, 140), MaxTextSize = 18, Parent = pill })
 		teamPwr = { Frame = pill, Value = value }
+		buffRow = Build.new("Frame", { Name = "TeamBuffs", Size = UDim2.fromOffset(200, 38), BackgroundTransparency = 1, Parent = squad },
+			{ Build.list(Enum.FillDirection.Horizontal, 4, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center) })
 		Locale.Changed:Connect(function()
 			(pill:FindFirstChild("Label") :: TextLabel).Text = Locale.t("hud.teamPwr")
 		end)
@@ -1189,6 +1390,11 @@ function BattleController.Init()
 		end
 	end, function(slot,input) beginSpell(slot,input, true) end, Dodge.dodge)
 	buttons = deck.Buttons
+	for i=1,5 do
+		motes[i] = Build.new("Frame",{Name="Spark",Rotation=45,BorderSizePixel=0,
+			BackgroundColor3=Theme.Gold,Size=UDim2.fromOffset(3+i%2,3+i%2),
+			AnchorPoint=Vector2.new(.5,.5),Visible=false,ZIndex=buttons.Skill4.Timer.ZIndex+1,Parent=buttons.Skill4.Icon.Parent})
+	end
 	Specials.mount(buttons)
 	enemyBar = Build.new("Frame", {
 		Name = "Enemy",
@@ -1199,12 +1405,16 @@ function BattleController.Init()
 		Visible = false,
 		Parent = gui,
 	})
+	cueAnchor = Build.new("Frame", {
+		Name = "CueAnchor", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 12),
+		Size = UDim2.fromOffset(408, 76), BackgroundTransparency = 1, Visible = false, Parent = gui,
+	})
 	-- Moldura do painel (arte do lote 1): avermelhada no selvagem, dourada no chefe.
 	Art.frame("Panel", { Name = "Skin", ZIndex = 0, ImageColor3 = ENEMY_TINT, Parent = enemyBar }, 0.17)
 	cue = Build.text({
 		Name = "CombatCue", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, 6),
 		Size = UDim2.fromOffset(290, 28), BackgroundColor3 = Color3.fromRGB(21, 14, 36),
-		BackgroundTransparency = 0.08, Text = "", MaxTextSize = 18, Visible = false, Parent = enemyBar,
+		BackgroundTransparency = 0.08, Text = "", MaxTextSize = 18, Visible = false, Parent = cueAnchor,
 	})
 	Build.corner(UDim.new(1, 0)).Parent = cue
 	timer = Build.new("Frame", {
@@ -1241,7 +1451,7 @@ function BattleController.Init()
 	Build.new("Frame", {
 		Name = "StunMark",
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(Config.Combat.StunThreshold, 0.5),
+		Position = UDim2.fromScale(Config.Combat.stunThreshold(nil), 0.5),
 		Size = UDim2.new(0, 3, 1, 8),
 		BackgroundColor3 = Theme.Gold,
 		ZIndex = 5,
@@ -1275,6 +1485,7 @@ function BattleController.Init()
 
 	local teamScale = Build.new("UIScale", { Name = "Fit", Parent = squad })
 	local enemyScale = Build.new("UIScale", { Name = "Fit", Parent = enemyBar })
+	local cueScale = Build.new("UIScale", { Name = "Fit", Parent = cueAnchor })
 	local layout = teamFrame:FindFirstChildOfClass("UIListLayout") :: UIListLayout
 	fit = function()
 		local size = gui.AbsoluteSize
@@ -1293,6 +1504,9 @@ function BattleController.Init()
 		local shift = if small and not beside and not narrow then
 			math.max(0,squadEdge+204*enemyScale.Scale-size.X/2) else 0
 		enemyBar.Position = UDim2.new(.5,shift,0,6)
+		-- Sem a barra do chefe, o aviso sobe para o topo (a âncora fica acima da tela).
+		cueScale.Scale = enemyScale.Scale
+		cueAnchor.Position = if bossFight then enemyBar.Position else UDim2.new(.5,shift,0,6-76*enemyScale.Scale)
 		layout.FillDirection = if small then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical
 		layout.Padding = UDim.new(0, if small then 7 else 13)
 		layout.HorizontalAlignment = if small and narrow then Enum.HorizontalAlignment.Center else Enum.HorizontalAlignment.Left
@@ -1304,7 +1518,7 @@ function BattleController.Init()
 		local centered = narrow and not split
 		squad.AnchorPoint = if small then Vector2.new(if centered then .5 else 0,0) else Vector2.new(0,1)
 		local _,_,topEnd = HudLayout.top(size)
-		local top = if shownBattle then (if narrow then 14+110*enemyScale.Scale else 10) else topEnd+9
+		local top = if shownBattle then (if narrow then 14+(if bossFight then 110 else 44)*enemyScale.Scale else 10) else topEnd+9
 		squad.Position = if small then UDim2.new(if centered then .5 else 0,if centered then 0 else 12,0,top)
 			else UDim2.new(0,20,1,-20)
 		health.Size = UDim2.fromOffset(width,46)
@@ -1315,6 +1529,8 @@ function BattleController.Init()
 		teamPwr.Frame.Visible = teamCount > 0
 		teamPwr.Frame.Size = UDim2.fromOffset(if small then math.min(width, 200) else 176, if small then 22 else 26)
 		teamPwr.Frame.Position = if small then UDim2.fromOffset(0, height+gap+50) else UDim2.fromOffset(0, -32)
+		-- Efeitos de equipe: acima do PWR (desktop) ou embaixo dele (compacto).
+		buffRow.Position = if small then UDim2.fromOffset(0, height+gap+76) else UDim2.fromOffset(0, -74)
 		for i, card in cards do
 			local frame = card.Frame
 			frame.Size = if small then UDim2.fromOffset(62,65) else UDim2.fromOffset(176,64)
@@ -1333,6 +1549,7 @@ function BattleController.Init()
 			local xpBack = frame:FindFirstChild("XpBack") :: Frame
 			xpBack.Visible = not small
 			card.Name.Visible = not small
+			card.Class.Visible = not small and card.Class:GetAttribute("Class") ~= nil
 			card.HpText.Visible = not small
 			card.XpText.Visible = not small
 			card.Leader.Position = UDim2.new(if small then .5 else .22,0,0,0)
@@ -1382,6 +1599,12 @@ function BattleController.Init()
 			releaseSkill(slot)
 		end)
 	end
+	-- Despertar Rúnico (A3): T / ↓ do controle. Contexto próprio que segura a tecla na luta
+	-- (no controle o ↓ também monta; em luta ele é só do Despertar).
+	awakenContext = Build.new("InputContext", { Name = "AwakenContext", Priority = 1500, Sink = true, Enabled = false, Parent = inputs })
+	action("Awaken", { Enum.KeyCode.T, Enum.KeyCode.DPadDown }, function()
+		useSkill(Config.Skills.AwakeningSlot)
+	end, awakenContext)
 	for i,key in {Enum.KeyCode.ButtonR2,Enum.KeyCode.ButtonL2} do
 		local trigger=action("Spell"..i,{key},function() beginSpell(i,nil,true) end,teamContext)
 		trigger.Released:Connect(function()

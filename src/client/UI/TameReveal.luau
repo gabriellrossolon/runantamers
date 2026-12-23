@@ -18,10 +18,12 @@ local Config = require(Shared.Config)
 local Locale = require(Shared.Locale)
 local Format = require(Shared.Util.Format)
 local Formulas = require(Shared.Util.Formulas)
-local CreatureVisual = require(Shared.CreatureVisual)
+local CreatureVisual = require(script.Parent.Parent.Lib.CreatureVisual)
+local FormFx = require(script.Parent.Parent.Lib.FormFx)
 local Theme = require(script.Parent.Theme)
 local Build = require(script.Parent.Build)
 local ElementBadge = require(script.Parent.ElementBadge)
+local ClassBadge = require(script.Parent.ClassBadge)
 local Audio = require(script.Parent.Parent.Lib.Audio)
 local Juice = require(script.Parent.Parent.Lib.Juice)
 local VariantFx = require(script.Parent.Parent.Lib.VariantFx)
@@ -90,6 +92,7 @@ local function portrait(parent: GuiObject, payload: Payload, distance: number): 
 	local _, size = model:GetBoundingBox()
 	model:PivotTo(CFrame.new(0, -size.Y / 2, 0))
 	model.Parent = viewport
+	FormFx.preview(model)
 	local cam = Instance.new("Camera")
 	cam.FieldOfView = 38
 	local r = size.Magnitude / 2
@@ -330,6 +333,8 @@ function TameReveal.epic(payload: Payload)
 	if element then
 		ElementBadge.chip(chips, element, 30, Locale.t(`el.{element}`), { LayoutOrder = 2, ZIndex = 8 })
 	end
+	-- Classe da espécie (Config/Classes): a função dela no time, logo na revelação.
+	ClassBadge.chip(chips, payload.Species, 30, { LayoutOrder = 2, ZIndex = 8 })
 	for i, bit in details(payload) do
 		chip(chips, bit, if i == 1 and payload.Variant then VariantFx.color(payload.Variant):Lerp(Color3.new(1, 1, 1), 0.35) else Theme.Gold, i + 2)
 	end

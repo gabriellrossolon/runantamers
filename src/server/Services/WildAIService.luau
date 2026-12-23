@@ -5,6 +5,8 @@
 --   Idle/Patrol --Domador perto (agressiva)--> Alert --tempo--> luta (CombatService.engage) | Idle
 --   Idle/Patrol --Domador perto (passiva)--> Flee --longe/descansou--> Idle
 -- Em luta, atordoada ou sendo domada (Reserved), a reserva manda e a IA não mexe.
+-- Quem está lutando ou domando fica numa bolha (Cfg.BusyBubble): as outras não patrulham para dentro dela.
+-- Depois de uma luta OU de uma domesticação (deu certo ou não), Cfg.AggroGrace s sem emboscada.
 -- O servidor só decide e chama SpawnService.moveTo; os clientes animam a caminhada (WorldFxController).
 -- Um loop central para todas (§19), com decisões espaçadas para quem não tem jogador perto (§20).
 -- Fx: WildAlert { SpawnId, UserId, Duration } e WildFlee { SpawnId }.
@@ -20,6 +22,7 @@ local Guard = require(script.Parent.Parent.Lib.Guard)
 local SyncService = require(script.Parent.SyncService)
 local SpawnService = require(script.Parent.SpawnService)
 local CombatService = require(script.Parent.CombatService)
+local CaptureService = require(script.Parent.CaptureService)
 
 local log = Log.new("WildAIService")
 local Cfg = Config.WildAI
@@ -71,6 +74,9 @@ terrainParams.FilterDescendantsInstances = { workspace.Terrain }
 local wallParams = RaycastParams.new()
 wallParams.FilterType = Enum.RaycastFilterType.Exclude
 wallParams.RespectCanCollide = true
+local roomParams = OverlapParams.new()
+roomParams.FilterType = Enum.RaycastFilterType.Exclude
+roomParams.RespectCanCollide = true
 
 local function walkable(from: Vector3, to: Vector3, zone: string?): Vector3?
 	if zone and Config.ForestZones.habitat(to) ~= zone then return nil end
@@ -99,6 +105,12 @@ local function walkable(from: Vector3, to: Vector3, zone: string?): Vector3?
 	local start = from + Vector3.yAxis * 2
 	local finish = hit.Position + Vector3.yAxis * 2
 	if workspace:Raycast(start, finish - start, wallParams) then
+		return nil
+	end
+	-- Destino com espaço para o corpo (22/12/2026): o raio fino passava rente a troncos e pedras,
+	-- e o Runan parava dentro deles.
+	roomParams.FilterDescendantsInstances = ignore
+	if #workspace:GetPartBoundsInBox(CFrame.new(hit.Position + Vector3.new(0, 3.2, 0)), Vector3.new(4.5, 5.5, 4.5), roomParams) > 0 then
 		return nil
 	end
 	return hit.Position
@@ -148,8 +160,32 @@ local function nearest(position: Vector3, radius: number, aggressive: boolean, t
 	return best, if best then bestDist else nearestDist
 end
 
+-- Lutando ou domando: ninguém de fora chega perto (a luta/domesticação é só dele e do alvo).
+local function busyRoots(): { Vector3 }
+	local list = {}
+	for _, plr in Players:GetPlayers() do
+		if CombatService.isBattling(plr) or CaptureService.isCapturing(plr) then
+			local root = Guard.root(plr)
+			if root then table.insert(list, root.Position) end
+		end
+	end
+	return list
+end
+
+local function intrudes(from: Vector3, goal: Vector3, busy: { Vector3 }): boolean
+	for _, pos in busy do
+		local near = flat(goal - pos).Magnitude < Cfg.BusyBubble
+		-- Já está dentro da bolha: só aceita trechos que se afastam.
+		if near and flat(goal - pos).Magnitude <= flat(from - pos).Magnitude then
+			return true
+		end
+	end
+	return false
+end
+
 local function patrol(brain: Brain, spawn: any, position: Vector3)
 	local home = spawn.Home.Position
+	local busy = busyRoots()
 	for _ = 1, 6 do
 		local angle = rng:NextNumber(0, math.pi * 2)
 		local goal = position + Vector3.new(math.cos(angle), 0, math.sin(angle)) * roll(Cfg.PatrolStep)
@@ -157,7 +193,7 @@ local function patrol(brain: Brain, spawn: any, position: Vector3)
 			-- Longe de casa: o próximo trecho puxa de volta.
 			goal = home + flat(goal - home).Unit * rng:NextNumber(0, Cfg.PatrolRadius * 0.6)
 		end
-		local ground = walkable(position, goal, spawn.Zone)
+		local ground = if intrudes(position, goal, busy) then nil else walkable(position, goal, spawn.Zone)
 		if ground then
 			brain.Machine:transition("Patrol")
 			brain.Until = os.clock() + walk(brain.Id, position, ground, Cfg.WalkSpeed)
@@ -329,6 +365,10 @@ end
 function WildAIService.Start()
 	-- Depois de uma luta (inclusive fuga por distância) e ao chegar num bioma, ninguém embosca de cara.
 	Events.BattleEnded:Connect(function(player)
+		grace[player] = os.clock() + Cfg.AggroGrace
+	end)
+	-- Domesticação acabou (sucesso, falha ou desistência): a mesma trégua, inclusive do bicho que escapou.
+	Events.CaptureEnded:Connect(function(player)
 		grace[player] = os.clock() + Cfg.AggroGrace
 	end)
 	local function watch(player: Player)

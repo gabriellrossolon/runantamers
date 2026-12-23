@@ -10,6 +10,11 @@ UiArt.Sheets = {
 	"rbxassetid://103410247543508",
 	"rbxassetid://117856555121992",
 	"rbxassetid://85358156628184",
+	"rbxassetid://86935243230945", -- 5: ícones dos elementos (Config/Elements.Icons, mesma grade 4x4 de 256 px)
+	"rbxassetid://78430680311313", -- 6: lote 7 (22/12/2026): brasões das classes + triângulos dos efeitos de equipe
+	"rbxassetid://122193085361775", -- 7: lote 9 (22/12/2026): ícones dos poderes Q/R/F (Skill_<Id>)
+	"rbxassetid://109748644749458", -- 8: lote 9: poderes F e Despertares
+	"rbxassetid://97923619662009", -- 9: lote 9: Despertares
 }
 
 -- Ícone -> folha e retângulo.
@@ -79,6 +84,66 @@ UiArt.Icons = {
 	Food_Sweet3 = { Sheet = 4, Offset = Vector2.new(768, 512) },
 	Food_Sweet4 = { Sheet = 4, Offset = Vector2.new(0, 768) },
 } :: { [string]: { Sheet: number?, Offset: Vector2?, Image: string? } }
+
+-- Elementos (folha 5): "El_" .. Id, na ordem de Config/Elements.Icons.Order. Usados na árvore (21/12/2026).
+for i, id in { "Sylvan", "Igneous", "Abyssal", "Titanic", "Arcane", "Void", "Astral", "Neutral" } do
+	UiArt.Icons["El_" .. id] = { Sheet = 5, Offset = Vector2.new(((i - 1) % 4) * 256, math.floor((i - 1) / 4) * 256) }
+end
+
+-- Classes ("Class_" .. Id) e efeitos de equipe ("Fx_" .. Id) da folha 6 (Config/Classes).
+for i, id in {
+	"Class_Guardian", "Class_Assault", "Class_Support", "Class_Controller", "Class_Duelist",
+	"Fx_Fortify", "Fx_Empower", "Fx_Haste", "Fx_Weaken", "Fx_Stun", "Fx_Taunt", "Fx_Thorns", "Fx_Inspire",
+} do
+	UiArt.Icons[id] = { Sheet = 6, Offset = Vector2.new(((i - 1) % 4) * 256, math.floor((i - 1) / 4) * 256) }
+end
+
+-- Ícones dos poderes (Lote 9, docs/UI_ARTE.md): "Skill_" .. Id do poder em Config.Skills.
+-- Montados por tools/ui_atlas_skills.py; SkillGlyph usa a arte no lugar dos traços quando existe.
+for id, at in {
+	Strike = { 7, 0, 0 },
+	Claws = { 7, 256, 0 },
+	PowerShot = { 7, 512, 0 },
+	Volley = { 7, 768, 0 },
+	Fan = { 7, 0, 256 },
+	VenomShot = { 7, 256, 256 },
+	LifeSeed = { 7, 512, 256 },
+	BarkSkin = { 7, 768, 256 },
+	ThornShell = { 7, 0, 512 },
+	Snare = { 7, 256, 512 },
+	ToxicCloud = { 7, 512, 512 },
+	Bloom = { 7, 768, 512 },
+	Harmony = { 7, 0, 768 },
+	HunterMark = { 7, 256, 768 },
+	PressureJet = { 7, 512, 768 },
+	Curse = { 7, 768, 768 },
+	Quake = { 8, 0, 0 },
+	Fury = { 8, 256, 0 },
+	Rockfall = { 8, 512, 0 },
+	GiantWeb = { 8, 768, 0 },
+	ToxicBurst = { 8, 0, 256 },
+	Garden = { 8, 256, 256 },
+	Symphony = { 8, 512, 256 },
+	Tide = { 8, 768, 256 },
+	DrainBeam = { 8, 0, 512 },
+	Explosion = { 8, 256, 512 },
+	Bombard = { 8, 512, 512 },
+	RootBastion = { 8, 768, 512 },
+	BloomFortress = { 8, 0, 768 },
+	AncientHeart = { 8, 256, 768 },
+	Earthquake = { 8, 512, 768 },
+	Pestilence = { 8, 768, 768 },
+	SilkCocoon = { 9, 0, 0 },
+	SacredGrove = { 9, 256, 0 },
+	GrandConcert = { 9, 512, 0 },
+	WindDance = { 9, 768, 0 },
+	SwiftTide = { 9, 0, 256 },
+	VoidCollapse = { 9, 256, 256 },
+	Supernova = { 9, 512, 256 },
+	Moonfall = { 9, 768, 256 },
+} do
+	UiArt.Icons["Skill_" .. id] = { Sheet = at[1], Offset = Vector2.new(at[2], at[3]) }
+end
 
 UiArt.Cell = Vector2.new(256, 256)
 

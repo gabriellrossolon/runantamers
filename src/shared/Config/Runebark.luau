@@ -1,7 +1,7 @@
 --!strict
 local Boss = {
 	Health = 8400, Height = 12, Respawn = 90, Timeout = 80,
-	Fruit = "Veg4", Hits = 6, Phase = .5, SpellFraction = .016,
+	Fruit = "Veg4", Hits = 6, Phase = .5, SpellDamage = 134, -- dano fixo do Pulso no chefe (= os 1,6% da vida de antes)
 	Leash = 65, -- studs da borda do Runebark até a luta acabar (arena + folga). PROVISÓRIO.
 }
 -- O terceiro golpe fecha as rotas laterais na segunda fase.

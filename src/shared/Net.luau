@@ -39,11 +39,16 @@ Net.Names = {
 	SetSetting = "SetSetting", -- (key, value)
 	Fuse = "Fuse", -- (principal, auxiliar1, auxiliar2) fusão no Santuário (servidor valida tudo)
 	Mount = "Mount", -- (boolean) conjurar/dispensar o Disco Rúnico (servidor valida e marca "Mounted")
+	Recall = "Recall", -- (boolean) começar/cancelar o retorno à cidade (servidor valida e marca "RecallState")
 	Dodge = "Dodge", -- () esquiva do Domador (servidor valida cooldown e dá invencibilidade curta)
 	Heal = "Heal", -- (cápsula) tratar o time numa cápsula do Hospital (servidor valida tag, distância e luta)
 	LabFuse = "LabFuse", -- (idA, idB) gacha de fusão no Laboratório (servidor valida e sorteia)
-	HatchEgg = "HatchEgg", -- () chocar o ovo inicial no altar do Jardim dos Ovos
+	HatchEgg = "HatchEgg", -- (slot) chocar o ovo pronto da incubadora (servidor valida distância e tempo)
 	TakeEgg = "TakeEgg", -- () receber o ovo do Ancião no fim da conversa do tutorial
+	IncubateEgg = "IncubateEgg", -- (slot, tipo) pôr um ovo da bolsa numa incubadora livre
+	UnlockIncubator = "UnlockIncubator", -- (slot) liberar a próxima incubadora (nível do Domador + Essência)
+	BuyEgg = "BuyEgg", -- (tipo) comprar ovo na loja da Mel
+	TakeNest = "TakeNest", -- (índice) pegar o ovo de um ninho da Floresta
 	DummyElement = "DummyElement", -- (elementId | "None") elemento do meu boneco de treino
 	DummyStop = "DummyStop", -- () encerrar a luta com o boneco de treino
 	Grimoire = "Grimoire", -- aprender com a mestra ou equipar
@@ -51,7 +56,7 @@ Net.Names = {
 	LearnTalent = "LearnTalent", -- (nó) subir um posto na árvore do Domador
 	ResetTalents = "ResetTalents", -- () devolver todos os pontos (fora de luta)
 	DevReset = "DevReset", -- () só Studio: zera o perfil para testar o tutorial
-	DevGrant = "DevGrant", -- ({ Gold?, Food?, TamerHp?, Creature?, Xp?, TamerXp? }) só Studio: atalhos de teste
+	DevGrant = "DevGrant", -- ({ Gold?, Food?, TamerHp?, Creature?, Xp?, TamerXp?, Clock? }) só Studio: atalhos de teste
 }
 
 local FOLDER_NAME = "Remotes"

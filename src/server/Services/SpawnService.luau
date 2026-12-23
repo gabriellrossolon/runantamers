@@ -2,6 +2,7 @@
 -- Criaturas selvagens compartilhadas. Máquina de estados por spawn:
 --   Available --reserve (batalha)--> Reserved --markCaptured/markRemoved--> (removido, ponto em cooldown)
 --   Reserved --release--> Available (vida volta ao máximo)
+--   Available --leave (fora do horário, Config.DayNight)--> Left (removido, vaga volta pela fila)
 -- Vida (HP/MaxHP) e atordoamento (Stunned) ficam em atributos do modelo para todos verem.
 -- Posição: o atributo Base (CFrame) é a posição oficial; o cliente anima até ela em MoveTime
 -- segundos (investida ao ser provocado, caminhada de volta para casa ao ser liberado).
@@ -17,6 +18,7 @@ local HttpService = game:GetService("HttpService")
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Config = require(Shared.Config)
 local Formulas = require(Shared.Util.Formulas)
+local WorldClock = require(Shared.Util.WorldClock)
 local Signal = require(Shared.Util.Signal)
 local Log = require(Shared.Util.Log)
 local CreatureFactory = require(script.Parent.Parent.Lib.CreatureFactory)
@@ -24,13 +26,14 @@ local DummyFactory = require(script.Parent.Parent.Lib.DummyFactory)
 
 local log = Log.new("SpawnService")
 
-export type SpawnState = "Available" | "Reserved" | "Captured"
+export type SpawnState = "Available" | "Reserved" | "Captured" | "Left"
 
 -- Transições permitidas (ARCHITECTURE.md §3). Toda mudança de estado passa por setState.
 local TRANSITIONS: { [SpawnState]: { SpawnState } } = {
-	Available = { "Reserved" },
+	Available = { "Reserved", "Left" },
 	Reserved = { "Available", "Captured" },
 	Captured = {},
+	Left = {},
 }
 
 export type Spawn = {
@@ -88,12 +91,17 @@ end
 
 local function rollSpecies(biomeId: string, zone: string?): string
 	local biome = if zone then Config.ForestZones.Zones[zone] else Config.Biomes[biomeId]
-	if rng:NextNumber() < biome.SecretChance then
+	-- Dia e noite (Config.DayNight): só entram espécies do horário atual.
+	local night = WorldClock.isNight()
+	if rng:NextNumber() < biome.SecretChance and Config.DayNight.allowed("Void", night) then
 		return "Void"
 	end
 	local weights = {}
 	for rarityId, w in biome.RarityWeights do
 		table.insert(weights, { Id = rarityId, Weight = w })
+	end
+	if #weights == 0 then
+		return "Mossy" -- bioma ainda sem bichos (Deserto/Vulcão fechados)
 	end
 	table.sort(weights, function(a, b)
 		return Config.Rarities[a.Id].Index < Config.Rarities[b.Id].Index
@@ -105,7 +113,8 @@ local function rollSpecies(biomeId: string, zone: string?): string
 		local perRarity: { [string]: number } = {}
 		local pool = {}
 		for _, sp in Config.Species.List do
-			if sp.Id ~= "Runebark" and sp.Biome == biomeId and biome.RarityWeights[sp.Rarity] then
+			if sp.Id ~= "Runebark" and sp.Biome == biomeId and biome.RarityWeights[sp.Rarity]
+				and Config.DayNight.allowed(sp.Id, night) then
 				perRarity[sp.Rarity] = (perRarity[sp.Rarity] or 0) + 1
 				table.insert(pool, sp)
 			end
@@ -134,7 +143,8 @@ local function rollSpecies(biomeId: string, zone: string?): string
 	while index >= 1 do
 		local candidates = {}
 		for _, sp in Config.Species.List do
-			if sp.Id ~= "Runebark" and sp.Biome == biomeId and Config.Rarities[sp.Rarity].Index == index then
+			if sp.Id ~= "Runebark" and sp.Biome == biomeId and Config.Rarities[sp.Rarity].Index == index
+				and Config.DayNight.allowed(sp.Id, night) then
 				table.insert(candidates, sp.Id)
 			end
 		end
@@ -187,7 +197,7 @@ local function spawnAt(point: BasePart, boss: boolean?, forcedSpecies: string?):
 	local theme = if zone then Config.ForestZones.Themes[zone] else nil
 	local variant = Config.Variants.roll(species, rng:NextNumber(), if region then region.VariantBoost else nil, if theme then theme.Elements else nil)
 	local size = Formulas.pickWeighted(Config.Variants.Sizes, function(s)
-		return s.Weight
+		return if s.Id == "Colossal" and region and region.NoColossal then 0 else s.Weight
 	end, rng:NextNumber()).Id
 
 	if boss then variant, size = nil, "Normal" end
@@ -218,8 +228,10 @@ local function spawnAt(point: BasePart, boss: boolean?, forcedSpecies: string?):
 	local level = rng:NextInteger(minLevel, maxLevel)
 	model:SetAttribute("Level", level)
 	-- Estrelas (Config/Stars): 1★ a 3★ por peso. Mais estrelas = mais vida, golpes e ouro.
+	-- Teto por sub-bioma (ForestZones MaxStars): o começo da Floresta não tem 3★.
+	local maxStars = if region and region.MaxStars then region.MaxStars else Config.Stars.WildMax
 	local stars = if boss then 1 else Formulas.pickWeighted({ 1, 2, 3 }, function(n)
-		return Config.Stars.WildWeights[n] or 0
+		return if n <= maxStars then Config.Stars.WildWeights[n] or 0 else 0
 	end, rng:NextNumber())
 	model:SetAttribute("Stars", stars)
 	local power = (if region then region.Power else 1) * Config.Levels.strengthMult(level) * Config.Stars.mult(stars)
@@ -463,35 +475,73 @@ local function generatePoints()
 	local terrainOnly = RaycastParams.new()
 	terrainOnly.FilterType = Enum.RaycastFilterType.Include
 	terrainOnly.FilterDescendantsInstances = { workspace.Terrain }
+	-- Espaço livre: nenhuma peça sólida (casa, pedra, cerca, tronco) onde o bicho ficaria em pé.
+	local solid = OverlapParams.new()
+	solid.FilterType = Enum.RaycastFilterType.Exclude
+	solid.FilterDescendantsInstances = { workspace.Terrain }
+	solid.RespectCanCollide = true
+	local function blocked(ground: Vector3): boolean
+		return #workspace:GetPartBoundsInBox(CFrame.new(ground + Vector3.new(0, 4.5, 0)), Vector3.new(9, 8, 9), solid) > 0
+	end
 	local biomes = workspace.World:FindFirstChild("Biomes")
+	-- Pontos colocados à mão no mapa: os que ficaram sob tronco, pedra ou casa saem da lista.
+	local dropped = 0
+	for _, point in CollectionService:GetTagged("CreatureSpawnPoint") do
+		if point:IsA("BasePart") and point:IsDescendantOf(workspace) then
+			local hit = workspace:Raycast(point.Position + Vector3.new(0, 20, 0), Vector3.new(0, -80, 0), terrainOnly)
+			if hit and blocked(hit.Position) then
+				CollectionService:RemoveTag(point, "CreatureSpawnPoint")
+				dropped += 1
+			end
+		end
+	end
+	if dropped > 0 then
+		log:info(`{dropped} pontos do mapa descartados (peça sólida no lugar)`)
+	end
 	for biomeId, def in Config.Biomes do
-		-- Habitats do mapa cobrem só as zonas internas: aí o servidor completa o anel externo.
-		local outerOnly = biomeId == "Forest" and biomes and biomes:FindFirstChild("Forest")
-			and biomes.Forest:GetAttribute("AuthoredHabitats")
 		local area = def.Area :: any
 		if not area or not def.Open or not (biomes and biomes:FindFirstChild(biomeId)) then
 			continue
 		end
+		-- Floresta: cota de pontos por região (Share × PointsPerRunan), para nenhuma ficar sem lugar
+		-- de nascer só por ter mais morro ou água (antes o sorteio era no mapa todo e os Picos ficavam
+		-- com 20 pontos enquanto o Pântano tinha 65).
+		local quota: { [string]: number } = {}
+		local byZone = biomeId == "Forest" and area.PointsPerRunan ~= nil
+		local wanted = area.Points
+		if byZone then
+			wanted = 0
+			for zone, z in Config.ForestZones.Zones do
+				if z.Share > 0 then
+					quota[zone] = math.ceil(z.Share * area.PointsPerRunan)
+					wanted += quota[zone]
+				end
+			end
+		end
 		local holder = Instance.new("Folder")
 		holder.Name = `GeneratedSpawns_{biomeId}`
 		local made, tries = 0, 0
-		while made < area.Points and tries < area.Points * 20 do
+		while made < wanted and tries < wanted * 40 do
 			tries += 1
+			if tries % 400 == 0 then
+				task.wait() -- abre o servidor sem travar
+			end
 			local a = rng:NextNumber(0, math.pi * 2)
 			local r = math.sqrt(rng:NextNumber()) * area.Radius
 			local p = area.Center + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
 			if (Vector3.new(p.X, 0, p.Z) - Vector3.new(area.Avoid.X, 0, area.Avoid.Z)).Magnitude < area.AvoidRadius then
 				continue
 			end
-			-- Floresta: só onde há habitat (e, com habitats do mapa, só no anel externo).
+			-- Floresta: só onde há habitat, e só em região que ainda não completou a cota.
+			local pointZone: string? = nil
 			if biomeId == "Forest" then
-				local zone = Config.ForestZones.habitat(p)
-				if not zone or (outerOnly and (zone == "Dew" or zone == "Amber" or zone == "Moon")) then
+				pointZone = Config.ForestZones.habitat(p)
+				if not pointZone or (byZone and (quota[pointZone] or 0) <= 0) then
 					continue
 				end
 			end
 			local hit = workspace:Raycast(Vector3.new(p.X, 600, p.Z), Vector3.new(0, -800, 0), terrainOnly)
-			if not hit or hit.Material == Enum.Material.Water or hit.Normal.Y < 0.8 or obstructed(p) then
+			if not hit or hit.Material == Enum.Material.Water or hit.Normal.Y < 0.8 or obstructed(p) or blocked(hit.Position) then
 				continue
 			end
 			local part = Instance.new("Part")
@@ -517,7 +567,7 @@ local function generatePoints()
 					continue
 				end
 				local qh = workspace:Raycast(Vector3.new(q.X, 600, q.Z), Vector3.new(0, -800, 0), terrainOnly)
-				if not qh or qh.Material == Enum.Material.Water or qh.Normal.Y < 0.8 or math.abs(qh.Position.Y - hit.Position.Y) > 4 or obstructed(q) then
+				if not qh or qh.Material == Enum.Material.Water or qh.Normal.Y < 0.8 or math.abs(qh.Position.Y - hit.Position.Y) > 4 or obstructed(q) or blocked(qh.Position) then
 					continue
 				end
 				local sat = part:Clone()
@@ -528,6 +578,16 @@ local function generatePoints()
 			end
 			table.insert(obstacles, Vector3.new(p.X, 14, p.Z))
 			made += 1
+			if byZone and pointZone then
+				quota[pointZone] -= 1
+			end
+		end
+		if byZone then
+			for zone, left in quota do
+				if left > 0 then
+					log:warn(`região {zone} ficou com {left} pontos de spawn a menos (pouco chão plano)`)
+				end
+			end
 		end
 		holder.Parent = workspace.World
 	end
@@ -675,13 +735,8 @@ function SpawnService.setStunned(id: string, owner: Player?)
 	end
 end
 
--- Remove a criatura (domada ou derrotada) e agenda respawn no ponto. Retorna a posição para efeitos.
--- outcome: "Defeated" (tomba) | "Tamed" (vira luz e vai para o Domador) | nil (some na hora).
-function SpawnService.markCaptured(id: string, outcome: ("Defeated" | "Tamed")?): Vector3?
-	local s = spawns[id]
-	if not s or not setState(s, "Captured") then
-		return nil
-	end
+-- Libera a vaga de um spawn que saiu do mundo (já no estado final) e remove o modelo.
+local function vacate(id: string, s: Spawn, outcome: ("Defeated" | "Tamed")?): Vector3
 	spawns[id] = nil
 	pointBusy[s.Point] = nil
 	-- A vaga volta depois do atraso; o alvo da população é sorteado de novo (varia entre Min e Max).
@@ -707,6 +762,16 @@ function SpawnService.markCaptured(id: string, outcome: ("Defeated" | "Tamed")?)
 		s.Model:Destroy()
 	end
 	return position
+end
+
+-- Remove a criatura (domada ou derrotada) e agenda respawn no ponto. Retorna a posição para efeitos.
+-- outcome: "Defeated" (tomba) | "Tamed" (vira luz e vai para o Domador) | nil (some na hora).
+function SpawnService.markCaptured(id: string, outcome: ("Defeated" | "Tamed")?): Vector3?
+	local s = spawns[id]
+	if not s or not setState(s, "Captured") then
+		return nil
+	end
+	return vacate(id, s, outcome)
 end
 
 function SpawnService.Init()
@@ -744,6 +809,21 @@ local function buildDummy()
 	end)
 end
 
+-- Dia e noite (Config.DayNight): selvagem livre fora do seu horário vai embora quando não há jogador perto.
+-- Em luta (Reserved) fica até a luta acabar. A vaga volta pela fila normal e é preenchida com quem é da hora.
+local function leaveOutOfTime()
+	local night = WorldClock.isNight()
+	local away = Config.DayNight.LeaveAwayFromPlayers
+	for id, s in spawns do
+		if s.State == "Available" and s.Zone ~= "Crown" and not Config.DayNight.allowed(s.Species, night) then
+			local ok, pivot = pcall(s.Model.GetPivot, s.Model)
+			if ok and nearestPlayer(pivot.Position) > away and setState(s, "Left") then
+				vacate(id, s, nil)
+			end
+		end
+	end
+end
+
 function SpawnService.Start()
 	buildDummy()
 	generatePoints()
@@ -756,8 +836,14 @@ function SpawnService.Start()
 	log:info(`{points} pontos de spawn`)
 	fill()
 	task.spawn(function()
+		local sinceLeave = 0
 		while true do
 			task.wait(1)
+			sinceLeave += 1
+			if sinceLeave >= Config.DayNight.LeaveCheck then
+				sinceLeave = 0
+				leaveOutOfTime()
+			end
 			fill()
 		end
 	end)

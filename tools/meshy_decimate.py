@@ -49,7 +49,8 @@ NV = DV[vmap]
 
 # 3) dense samples of original surface -> (pos, uv, normal)
 rng = np.random.default_rng(0)
-per = 12
+# Malhas gigantes (2M+ tris) já são densas: menos amostras por face cabem na memória sem perder detalhe.
+per = int(np.clip(4_000_000 // len(OF), 2, 12))
 r1, r2 = rng.random((len(OF) * per, 1)), rng.random((len(OF) * per, 1))
 s = np.sqrt(r1); a, b, c = 1 - s, s * (1 - r2), s * r2
 fi = np.repeat(np.arange(len(OF)), per)

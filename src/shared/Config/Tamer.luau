@@ -6,7 +6,7 @@
 return {
 	MaxHp = 100,
 	-- Dano do golpe avisado do selvagem no Domador, por raridade (× bioma). Pesado = × HeavyMultiplier.
-	SlamDamage = { Common = 14, Uncommon = 18, Rare = 24, Epic = 32, Legendary = 42, Secret = 50 },
+	SlamDamage = { Common = 14, Uncommon = 16, Rare = 19, Epic = 23, Legendary = 28, Secret = 32 }, -- 21/12/2026: diferença menor (antes 14 → 50)
 	HeavyMultiplier = 1.35,
 	RegenDelay = 4, -- s sem levar dano (e fora de luta) até a vida voltar
 	RegenPerSecond = 0.12, -- fração da vida máxima por segundo

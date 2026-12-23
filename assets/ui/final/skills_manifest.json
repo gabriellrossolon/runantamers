@@ -1,0 +1,282 @@
+{
+ "Strike": {
+  "Sheet": 1,
+  "Offset": [
+   0,
+   0
+  ]
+ },
+ "Claws": {
+  "Sheet": 1,
+  "Offset": [
+   256,
+   0
+  ]
+ },
+ "PowerShot": {
+  "Sheet": 1,
+  "Offset": [
+   512,
+   0
+  ]
+ },
+ "Volley": {
+  "Sheet": 1,
+  "Offset": [
+   768,
+   0
+  ]
+ },
+ "Fan": {
+  "Sheet": 1,
+  "Offset": [
+   0,
+   256
+  ]
+ },
+ "VenomShot": {
+  "Sheet": 1,
+  "Offset": [
+   256,
+   256
+  ]
+ },
+ "LifeSeed": {
+  "Sheet": 1,
+  "Offset": [
+   512,
+   256
+  ]
+ },
+ "BarkSkin": {
+  "Sheet": 1,
+  "Offset": [
+   768,
+   256
+  ]
+ },
+ "ThornShell": {
+  "Sheet": 1,
+  "Offset": [
+   0,
+   512
+  ]
+ },
+ "Snare": {
+  "Sheet": 1,
+  "Offset": [
+   256,
+   512
+  ]
+ },
+ "ToxicCloud": {
+  "Sheet": 1,
+  "Offset": [
+   512,
+   512
+  ]
+ },
+ "Bloom": {
+  "Sheet": 1,
+  "Offset": [
+   768,
+   512
+  ]
+ },
+ "Harmony": {
+  "Sheet": 1,
+  "Offset": [
+   0,
+   768
+  ]
+ },
+ "HunterMark": {
+  "Sheet": 1,
+  "Offset": [
+   256,
+   768
+  ]
+ },
+ "PressureJet": {
+  "Sheet": 1,
+  "Offset": [
+   512,
+   768
+  ]
+ },
+ "Curse": {
+  "Sheet": 1,
+  "Offset": [
+   768,
+   768
+  ]
+ },
+ "Quake": {
+  "Sheet": 2,
+  "Offset": [
+   0,
+   0
+  ]
+ },
+ "Fury": {
+  "Sheet": 2,
+  "Offset": [
+   256,
+   0
+  ]
+ },
+ "Rockfall": {
+  "Sheet": 2,
+  "Offset": [
+   512,
+   0
+  ]
+ },
+ "GiantWeb": {
+  "Sheet": 2,
+  "Offset": [
+   768,
+   0
+  ]
+ },
+ "ToxicBurst": {
+  "Sheet": 2,
+  "Offset": [
+   0,
+   256
+  ]
+ },
+ "Garden": {
+  "Sheet": 2,
+  "Offset": [
+   256,
+   256
+  ]
+ },
+ "Symphony": {
+  "Sheet": 2,
+  "Offset": [
+   512,
+   256
+  ]
+ },
+ "Tide": {
+  "Sheet": 2,
+  "Offset": [
+   768,
+   256
+  ]
+ },
+ "DrainBeam": {
+  "Sheet": 2,
+  "Offset": [
+   0,
+   512
+  ]
+ },
+ "Explosion": {
+  "Sheet": 2,
+  "Offset": [
+   256,
+   512
+  ]
+ },
+ "Bombard": {
+  "Sheet": 2,
+  "Offset": [
+   512,
+   512
+  ]
+ },
+ "RootBastion": {
+  "Sheet": 2,
+  "Offset": [
+   768,
+   512
+  ]
+ },
+ "BloomFortress": {
+  "Sheet": 2,
+  "Offset": [
+   0,
+   768
+  ]
+ },
+ "AncientHeart": {
+  "Sheet": 2,
+  "Offset": [
+   256,
+   768
+  ]
+ },
+ "Earthquake": {
+  "Sheet": 2,
+  "Offset": [
+   512,
+   768
+  ]
+ },
+ "Pestilence": {
+  "Sheet": 2,
+  "Offset": [
+   768,
+   768
+  ]
+ },
+ "SilkCocoon": {
+  "Sheet": 3,
+  "Offset": [
+   0,
+   0
+  ]
+ },
+ "SacredGrove": {
+  "Sheet": 3,
+  "Offset": [
+   256,
+   0
+  ]
+ },
+ "GrandConcert": {
+  "Sheet": 3,
+  "Offset": [
+   512,
+   0
+  ]
+ },
+ "WindDance": {
+  "Sheet": 3,
+  "Offset": [
+   768,
+   0
+  ]
+ },
+ "SwiftTide": {
+  "Sheet": 3,
+  "Offset": [
+   0,
+   256
+  ]
+ },
+ "VoidCollapse": {
+  "Sheet": 3,
+  "Offset": [
+   256,
+   256
+  ]
+ },
+ "Supernova": {
+  "Sheet": 3,
+  "Offset": [
+   512,
+   256
+  ]
+ },
+ "Moonfall": {
+  "Sheet": 3,
+  "Offset": [
+   768,
+   256
+  ]
+ }
+}

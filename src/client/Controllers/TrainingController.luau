@@ -185,7 +185,7 @@ local function onFx(name: string, payload: any)
 		addDamage("basic", Locale.t("dummy.src.basic"), SOURCE_COLORS.basic, amount, 1)
 	elseif name == "SkillUsed" then
 		local def = Config.Skills.ById[payload.Skill]
-		local color = if payload.Slot == 3 then Theme.Gold elseif payload.Slot == 0 then Color3.fromRGB(255, 150, 90) else Color3.fromRGB(140, 190, 255)
+		local color = if payload.Slot == 4 then Color3.fromRGB(255, 214, 110) elseif payload.Slot == 3 then Theme.Gold elseif payload.Slot == 0 then Color3.fromRGB(255, 150, 90) else Color3.fromRGB(140, 190, 255)
 		local label = Locale.t(`skill.{payload.Skill}`)
 		if payload.Slot == 0 then
 			label = `{label} ({Locale.t("dummy.src.entry")})`

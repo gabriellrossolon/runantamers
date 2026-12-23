@@ -5,7 +5,8 @@ local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Locale = require(Shared.Locale)
-local CreatureVisual = require(Shared.CreatureVisual)
+local CreatureVisual = require(script.Parent.Parent.Lib.CreatureVisual)
+local FormFx = require(script.Parent.Parent.Lib.FormFx)
 local Build = require(script.Parent.Build)
 local Theme = require(script.Parent.Theme)
 
@@ -27,19 +28,20 @@ local function screen(): ScreenGui
 	return gui :: ScreenGui
 end
 
-local function portrait(parent: GuiObject, species: string)
+local function portrait(parent: GuiObject, species: string, stage: number?)
 	local viewport = Build.new("ViewportFrame", {
 		Name = "Portrait", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
 		Ambient = Color3.fromRGB(215, 215, 225), LightColor = white,
 		LightDirection = Vector3.new(-1, -1.2, 0.8), ZIndex = 3, Parent = parent,
 	})
-	local ok, model = pcall(CreatureVisual.model, species)
+	local ok, model = pcall(CreatureVisual.model, species, stage)
 	if not ok or not model then
 		return
 	end
 	local _, size = model:GetBoundingBox()
 	model:PivotTo(CFrame.new(0, -size.Y / 2, 0) * CFrame.Angles(0, math.rad(-35), 0))
 	model.Parent = viewport
+	FormFx.preview(model)
 	local cam = Instance.new("Camera")
 	cam.FieldOfView = 34
 	local r = size.Magnitude / 2
@@ -48,7 +50,7 @@ local function portrait(parent: GuiObject, species: string)
 	viewport.CurrentCamera = cam
 end
 
-function SwapBanner.show(species: string, entranceId: string, color: Color3)
+function SwapBanner.show(species: string, entranceId: string, color: Color3, stage: number?, awakening: boolean?)
 	if current then
 		current:Destroy()
 		current = nil
@@ -76,16 +78,16 @@ function SwapBanner.show(species: string, entranceId: string, color: Color3)
 		Name = "Face", Position = UDim2.fromOffset(18, -18), Size = UDim2.fromOffset(120, 120),
 		BackgroundTransparency = 1, ZIndex = 3, Parent = holder,
 	})
-	portrait(face, species)
+	portrait(face, species, stage)
 	local title = Build.text({
 		Name = "Go", Position = UDim2.fromOffset(146, 10), Size = UDim2.fromOffset(280, 50),
-		TextXAlignment = Enum.TextXAlignment.Left, Text = Locale.t("battle.go", { name = string.upper(species) }),
+		TextXAlignment = Enum.TextXAlignment.Left, Text = if awakening then Locale.t("skill." .. entranceId) else Locale.t("battle.go", { name = string.upper(species) }),
 		TextColor3 = white, MaxTextSize = 42, ZIndex = 3, Parent = holder,
 	})
 	Build.text({
 		Name = "Entrance", Position = UDim2.fromOffset(148, 58), Size = UDim2.fromOffset(270, 26),
 		TextXAlignment = Enum.TextXAlignment.Left,
-		Text = `{Locale.t("battle.entrance")} • {Locale.t("skill." .. entranceId)}`,
+		Text = if awakening then string.upper(species) else `{Locale.t("battle.entrance")} • {Locale.t("skill." .. entranceId)}`,
 		TextColor3 = color:Lerp(white, 0.55), MaxTextSize = 20, Font = Theme.FontBody, ZIndex = 3, Parent = holder,
 	})
 	local scale = Build.new("UIScale", { Parent = holder })
@@ -99,7 +101,7 @@ function SwapBanner.show(species: string, entranceId: string, color: Color3)
 	}):Play()
 	title.Position = UDim2.fromOffset(186, 10)
 	TweenService:Create(title, TweenInfo.new(0.36, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = UDim2.fromOffset(146, 10) }):Play()
-	task.delay(1.15, function()
+	task.delay(if awakening then .82 else 1.15, function()
 		if current ~= holder then
 			return
 		end

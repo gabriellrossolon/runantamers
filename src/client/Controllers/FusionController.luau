@@ -22,7 +22,8 @@ local Locale = require(Shared.Locale)
 local Format = require(Shared.Util.Format)
 local Formulas = require(Shared.Util.Formulas)
 local Trove = require(Shared.Util.Trove)
-local CreatureVisual = require(Shared.CreatureVisual)
+local CreatureVisual = require(script.Parent.Parent.Lib.CreatureVisual)
+local FormFx = require(script.Parent.Parent.Lib.FormFx)
 local Commands = require(script.Parent.Parent.Lib.Commands)
 local Theme = require(script.Parent.Parent.UI.Theme)
 local Build = require(script.Parent.Parent.UI.Build)
@@ -116,6 +117,7 @@ local function setPreview(view: ViewportFrame, rec: any?)
 	local yaw=if rec.Species=="Sylvar" then 18 else -15
 	model:PivotTo(CFrame.Angles(0,math.rad(yaw),0)*CFrame.new(-center.Position)*model:GetPivot())
 	model.Parent=view
+	FormFx.preview(model)
 	local cam=Instance.new("Camera")
 	cam.FieldOfView=32
 	local distance=math.max(size.Y,(size.X+.16*size.Z)/1.1)*1.96+size.Z*.37

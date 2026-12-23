@@ -21,7 +21,8 @@ local Net = require(Shared.Net)
 local Locale = require(Shared.Locale)
 local Format = require(Shared.Util.Format)
 local Formulas = require(Shared.Util.Formulas)
-local CreatureVisual = require(Shared.CreatureVisual)
+local CreatureVisual = require(script.Parent.Parent.Lib.CreatureVisual)
+local FormFx = require(script.Parent.Parent.Lib.FormFx)
 local UI = script.Parent.Parent.UI
 local Theme = require(UI.Theme)
 local Build = require(UI.Build)
@@ -62,6 +63,7 @@ local function portrait(parent: GuiObject, rec: any, props: { [string]: any }): 
 	local radius = size.Magnitude / 2
 	model:PivotTo(CFrame.new(0, -size.Y / 2, 0) * CFrame.Angles(0, math.rad(200), 0))
 	model.Parent = viewport
+	FormFx.preview(model)
 	local cam = Instance.new("Camera")
 	cam.FieldOfView = 38
 	cam.CFrame = CFrame.lookAt(Vector3.new(0, radius * 0.35, -radius * 2.8), Vector3.zero)

@@ -22,6 +22,7 @@ local Art = require(script.Parent.Parent.UI.Art)
 local Audio = require(script.Parent.Parent.Lib.Audio)
 local Juice = require(script.Parent.Parent.Lib.Juice)
 local Commands = require(script.Parent.Parent.Lib.Commands)
+local BenchOrbs = require(script.Parent.Parent.Lib.BenchOrbs)
 local DialogueController = require(script.Parent.DialogueController)
 
 local HospitalController = {}
@@ -50,6 +51,7 @@ type Pod = {
 	Prompt: ProximityPrompt?,
 	Busy: boolean,
 	Seed: number,
+	Watch: RBXScriptConnection?,
 }
 
 local pods: { [Model]: Pod } = {}
@@ -79,6 +81,8 @@ local function localizeSign()
 	end
 end
 
+local unregister: (Instance) -> ()
+
 local function register(model: Instance)
 	if not model:IsA("Model") or pods[model] then
 		return
@@ -106,6 +110,7 @@ local function register(model: Instance)
 		Prompt = nil,
 		Busy = false,
 		Seed = math.random() * 10,
+		Watch = nil,
 	}
 	if pod.Holo then
 		pod.HoloBase = pod.Holo:GetPivot()
@@ -138,13 +143,32 @@ local function register(model: Instance)
 		pod.Prompt = prompt
 	end
 	pods[model] = pod
-	localizeSign() -- o prédio chega inteiro (streaming Atomic) junto com as cápsulas
+	-- Streaming (modo Default): o Model fica, mas o console/líquido podem sair e voltar como peças novas
+	-- (ex.: ida ao mundo selvagem). O prompt morre junto; ao perder uma peça-chave, registra de novo.
+	pod.Watch = model.DescendantRemoving:Connect(function(d)
+		if d == console or d == fluid or d == pod.Prompt then
+			task.defer(function()
+				if pods[model] == pod then
+					unregister(model)
+					if model.Parent then
+						register(model)
+					end
+				end
+			end)
+		end
+	end)
+	localizeSign() -- o prédio chega junto com as cápsulas
 end
 
-local function unregister(model: Instance)
+unregister = function(model: Instance)
 	local pod = pods[model :: Model]
-	if pod and pod.Prompt then
-		pod.Prompt:Destroy()
+	if pod then
+		if pod.Watch then
+			pod.Watch:Disconnect()
+		end
+		if pod.Prompt then
+			pod.Prompt:Destroy()
+		end
 	end
 	pods[model :: Model] = nil
 end
@@ -188,7 +212,8 @@ local function healBeams(pod: Pod, userId: number, duration: number)
 	from.Parent = workspace.Terrain
 	local made: { Instance } = { from }
 	for _, m in followersOf(userId) do
-		local primary = m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart", true)
+		-- Desmaiado vira orbe (BenchOrbs): o feixe vai até o orbe, não até o corpo escondido.
+		local primary = BenchOrbs.part(m) or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart", true)
 		if primary then
 			local to = Instance.new("Attachment")
 			to.Parent = primary

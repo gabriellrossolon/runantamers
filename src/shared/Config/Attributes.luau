@@ -15,12 +15,18 @@ Attributes.Keys = { "Hp", "Atk", "Def", "Spd" }
 Attributes.Profiles = {
 	Mossy = { Hp = 1.15, Atk = 0.9, Def = 1.1, Spd = 0.85 },
 	Bloomback = { Hp = 1.05, Atk = 0.95, Def = 1.25, Spd = 0.85 },
-	Shroom = { Hp = 0.95, Atk = 1.05, Def = 0.9, Spd = 1.1 },
+	Shroom = { Hp = 0.95, Atk = 1.0, Def = 0.9, Spd = 1.2 }, -- Controlador veloz (dono, 22/12/2026)
 	Bark = { Hp = 1.2, Atk = 0.9, Def = 1.2, Spd = 0.8 },
 	Grumble = { Hp = 1.1, Atk = 1.15, Def = 1.05, Spd = 0.8 },
 	Runebark = { Hp = 1.3, Atk = 1.1, Def = 1.2, Spd = 0.75 },
 	Sylvar = { Hp = 0.9, Atk = 1.1, Def = 0.85, Spd = 1.25 },
 	Void = { Hp = 1.0, Atk = 1.2, Def = 0.95, Spd = 1.1 },
+	-- Fichas do dono (21/12/2026): Média/Alta/Baixa traduzidas para o perfil.
+	Dewy = { Hp = 1.0, Atk = 1.0, Def = 0.85, Spd = 1.2 },
+	Wick = { Hp = 1.0, Atk = 1.2, Def = 1.0, Spd = 0.8 },
+	Chime = { Hp = 1.0, Atk = 1.15, Def = 1.0, Spd = 1.0 },
+	Loom = { Hp = 1.0, Atk = 1.1, Def = 0.95, Spd = 1.15 },
+	Eclipse = { Hp = 0.95, Atk = 1.25, Def = 0.95, Spd = 1.0 },
 }
 Attributes.Default = { Hp = 1, Atk = 1, Def = 1, Spd = 1 }
 

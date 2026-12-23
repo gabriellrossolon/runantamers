@@ -68,7 +68,8 @@ local Looks: { [string]: LookDef } = {
 	Astral = { Tint = rgb(255, 225, 160), Fill = rgb(255, 195, 70), FillAlpha = 0.45, Outline = rgb(255, 250, 210), Light = rgb(255, 225, 140) },
 }
 
--- Multiplicador de força, Gold e venda por raridade da variante.
+-- Multiplicador de Gold e venda por raridade da variante. (Força: a variante luta na raridade dela,
+-- Rarities.BaseStrength; ver Formulas.creatureStrength. 21/12/2026.)
 local TierMultiplier: { [string]: number } = {
 	Common = 1, Uncommon = 1.5, Rare = 2, Epic = 3, Legendary = 5, Secret = 8,
 }

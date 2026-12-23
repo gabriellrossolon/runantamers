@@ -183,6 +183,8 @@ function CreatureVisual.asset(speciesId: string, stage: number?): Model?
 		return nil
 	end
 	local clone = found:Clone()
+	-- Lib/CreaturePose anima pela forma do estágio (ex.: Bark vira bípede no Jovem).
+	clone:SetAttribute("PoseKey", found.Name)
 	for _, d in clone:GetDescendants() do
 		if d:IsA("BasePart") then
 			d.Anchored = true

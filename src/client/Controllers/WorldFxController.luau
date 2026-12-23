@@ -25,7 +25,9 @@ local StateController = require(script.Parent.StateController)
 local Theme = require(script.Parent.Parent.UI.Theme)
 local Audio = require(script.Parent.Parent.Lib.Audio)
 local Juice = require(script.Parent.Parent.Lib.Juice)
-local defeatFx = require(script.Parent.Parent.Lib.DefeatFx)
+local FighterBrain = require(script.Parent.Parent.Lib.FighterBrain)
+local Kit = require(script.Parent.Parent.Lib.CombatKit)
+local ShotFx = require(script.Parent.Parent.Lib.ShotFx)
 local essenceFx = require(script.Parent.Parent.Lib.EssenceFx)
 local tameFx = require(script.Parent.Parent.Lib.TameFx)
 local Signals = require(script.Parent.Parent.Lib.CreatureSignals)
@@ -41,14 +43,24 @@ local Sightline = require(script.Parent.Parent.Lib.BattleSightline)
 
 local SpellFx = require(script.Parent.Parent.Lib.SpellFx)
 local ReactionFx = require(script.Parent.Parent.Lib.ReactionFx)
+local BenchOrbs = require(script.Parent.Parent.Lib.BenchOrbs)
 local Feedback = require(script.Parent.Parent.Lib.CombatFeedback)
 local Pose = require(script.Parent.Parent.Lib.CreaturePose)
+local CreatureVisual = require(script.Parent.Parent.Lib.CreatureVisual)
 local Motion = require(script.Parent.Parent.Lib.CompanionMotion)
 local StarFx = require(script.Parent.Parent.Lib.StarFx)
+local WildTrickFx = require(script.Parent.Parent.Lib.WildTrickFx)
 local BattleLayout = require(Shared.Util.BattleLayout)
 local WorldFxController = {}
 
 local localPlayer = Players.LocalPlayer
+
+local function spellStars(payload: any, id: string): number
+	if payload.UserId == localPlayer.UserId then
+		return Config.Spells.starsOf(StateController.data and StateController.data.Grimoire, id)
+	end
+	return math.clamp(math.floor(tonumber(payload.Stars) or 1), 1, Config.Spells.Stars.Max)
+end
 
 type Wild = {
 	Pose: Pose.State,
@@ -61,6 +73,7 @@ type Wild = {
 	Tag: BillboardGui?,
 	Ring: BasePart?,
 	Radius: number,
+	BattleRadius: number,
 	Stars: boolean,
 	From: CFrame?, -- deslocamento em andamento (investida/volta para casa)
 	To: CFrame?,
@@ -76,10 +89,16 @@ type Wild = {
 	Lunge: { Start: number, Follower: any, Contact: Vector3? }?,
 	Flash: Highlight?,
 	HitStop: number?, -- congela a pose até este os.clock() (peso do impacto)
+	-- LOD da pose (longe da câmera): próxima aplicação e o que acumulou desde a última.
+	LodNext: number?,
+	LodMove: number?,
+	LodTurn: number?,
+	LodDt: number?,
 }
 type Follower = {
 	Pose: Pose.State,
 	Motion: Motion.State,
+	BattleWidth: number,
 	Model: Model,
 	Phase: number,
 	Pos: Vector3, -- posição no chão (cliente)
@@ -95,6 +114,8 @@ type Follower = {
 	JumpDuration: number?,
 	NextSpark: number,
 	Height: number,
+	Aura: Attachment?,
+	Ready: boolean?,
 	Faint: number, -- os.clock() do desmaio (cai de lado e levanta)
 	-- Carga de poder em andamento: recua, treme e junta energia até Until (o impacto vem do servidor).
 	-- NoRetreat: ataque de entrada (a carga é o salto, sem recuar).
@@ -109,6 +130,13 @@ type Follower = {
 	NextCheer: number,
 	Seat: number?,
 	Return: { Start: number, Dur: number, From: Vector3 }?,
+	-- Estilo de combate (Lib/FighterBrain): FSM de posição, tipo do golpe atual/próximo e o último tiro.
+	Brain: FighterBrain.Brain?,
+	KindNow: string?,
+	KindNext: string?,
+	KindSwitch: number?,
+	ShotAt: number?,
+	ShotFired: number?,
 }
 
 local wilds: { [Model]: Wild } = {}
@@ -123,15 +151,22 @@ setmetatable(wildBySpawn :: any, {
 	end,
 })
 -- Boneco: corpo numa mola (só visual). Tilt/Vel em radianos, no plano XZ do mundo.
-type Dummy = { Wild: Wild, Body: Model, Home: CFrame }
+-- O vetor aponta para onde o topo tomba; o tamanho é o ângulo. LastImpulse detecta cada golpe novo.
+type Dummy = { Wild: Wild, Body: Model, Home: CFrame, Tilt: Vector3, Vel: Vector3, LastImpulse: number }
 local dummy: Dummy? = nil
 local followers: { [Model]: Follower } = {}
 
 local FOLLOW_SNAP = 90 -- longe demais (teleporte/respawn): reaparece ao lado
+-- LOD dos selvagens: até NEAR a pose roda todo frame; até FAR, 10 vezes por segundo; além, 4.
+local WILD_LOD_NEAR = 110
+local WILD_LOD_FAR = 260
 -- Chão = terreno ou peça sólida (piso da praça, trilha). Ignora criaturas, personagens e efeitos.
 local groundParams = RaycastParams.new()
 groundParams.FilterType = Enum.RaycastFilterType.Exclude
 groundParams.RespectCanCollide = true
+local floorParams = RaycastParams.new()
+floorParams.RespectCanCollide = true
+floorParams.FilterType = Enum.RaycastFilterType.Exclude
 local groundIgnoreAt = 0
 local function refreshGroundIgnore()
 	local ignore: { Instance } = {}
@@ -152,6 +187,31 @@ local function refreshGroundIgnore()
 	end
 	table.insert(ignore, Juice.folder())
 	groundParams.FilterDescendantsInstances = ignore
+	-- A cerca é obstáculo para a caminhada, mas não serve de piso no pouso.
+	local world = workspace:FindFirstChild("World")
+	local hub = world and world:FindFirstChild("Hub")
+	local yard = hub and hub:FindFirstChild("TrainingYard")
+	local fence = yard and yard:FindFirstChild("Fence")
+	if fence then
+		table.insert(ignore, fence)
+	end
+	floorParams.FilterDescendantsInstances = ignore
+end
+
+-- Nível de referência para o perigo do selvagem: o do Runan mais forte equipado.
+local LEVEL_CAUTION, LEVEL_DANGER = 3, 6
+local function teamLevel(): number
+	local data = StateController.data
+	local best = 1
+	if data and data.Equipped and data.Creatures then
+		for _, id in data.Equipped do
+			local rec = data.Creatures[id]
+			if rec then
+				best = math.max(best, rec.Level or 1)
+			end
+		end
+	end
+	return best
 end
 
 local function nameTag(model: Model, owner: string?): BillboardGui
@@ -248,7 +308,16 @@ local function nameTag(model: Model, owner: string?): BillboardGui
 		local bits = { if variant then `{Locale.t("var.tag")} • {Locale.t(`rarity.{rarity}`)}` else Locale.t(`rarity.{rarity}`) }
 		local lvl = model:GetAttribute("Level") :: number?
 		if lvl then
-			table.insert(bits, 1, Locale.t("lvl.short", { n = lvl }))
+			local text = Locale.t("lvl.short", { n = lvl })
+			-- Selvagem: o nível ganha a cor do perigo em relação ao seu time (dono, 21/12/2026: "tomo um
+			-- couro sem entender nada"). Até +2 do seu Runan mais forte = branco; +3 a +5 = amarelo; +6 = vermelho.
+			local gap = if owner then 0 else lvl - teamLevel()
+			if gap >= LEVEL_DANGER then
+				text = `<font color="#FF5A50">{text}</font>`
+			elseif gap >= LEVEL_CAUTION then
+				text = `<font color="#FFD75A">{text}</font>`
+			end
+			table.insert(bits, 1, text)
 		end
 		if size ~= "Normal" then
 			table.insert(bits, Locale.t(`size.{size}`))
@@ -258,6 +327,13 @@ local function nameTag(model: Model, owner: string?): BillboardGui
 	end
 	refresh()
 	Locale.Changed:Connect(refresh)
+	if not owner and not isDummy then
+		-- O time subiu de nível ou mudou: a cor do perigo acompanha.
+		local conn = StateController.Changed:Connect(refresh)
+		model.Destroying:Connect(function()
+			conn:Disconnect()
+		end)
+	end
 	if not isDummy then
 		StarFx.apply(model, model:GetAttribute("Stars") :: number?)
 	end
@@ -315,7 +391,7 @@ local function nameTag(model: Model, owner: string?): BillboardGui
 			local max = math.max((model:GetAttribute("MaxHP") :: number?) or 1, 1)
 			local frac = math.clamp(hp / max, 0, 1)
 			-- Companheiro: verde → laranja → vermelho. Selvagem: dourado quando dá para domar (atordoado).
-			local thresh = if isDummy or owner then -1 else Config.Combat.StunThreshold
+			local thresh = if isDummy or owner then -1 else Config.Combat.stunThreshold(model:GetAttribute("Rarity") :: string?)
 			fill.BackgroundColor3 = if frac <= thresh + 0.001 then Theme.Gold
 				elseif owner and frac < 0.3 then Color3.fromRGB(240, 70, 60)
 				elseif frac < 0.6 then Color3.fromRGB(255, 160, 60) else Color3.fromRGB(110, 230, 90)
@@ -382,7 +458,8 @@ local function ownHpBar(model: Model)
 		local frac = math.clamp(hp / max, 0, 1)
 		local active = localPlayer:GetAttribute("ActiveCreature") == model:GetAttribute("CreatureId")
 		local fighting = localPlayer:GetAttribute("BattleTarget") ~= nil
-		bb.Enabled = (fighting and (active or frac < 1)) or frac < 1
+		-- Na reserva da luta o Runan vira orbe (BenchOrbs): a placa some junto.
+		bb.Enabled = not model:GetAttribute("Benched") and ((fighting and (active or frac < 1)) or frac < 1)
 		label.Text = `{math.ceil(hp)}/{max}`
 		fill.BackgroundColor3 = if frac < 0.3 then Color3.fromRGB(240, 70, 60) elseif frac < 0.6 then Color3.fromRGB(255, 160, 60) else Color3.fromRGB(110, 230, 90)
 		fill.Size = UDim2.fromScale(frac, 1)
@@ -398,6 +475,7 @@ local function ownHpBar(model: Model)
 	model:GetAttributeChangedSignal("MaxHP"):Connect(update)
 	localPlayer:GetAttributeChangedSignal("BattleTarget"):Connect(update)
 	localPlayer:GetAttributeChangedSignal("ActiveCreature"):Connect(update)
+	model:GetAttributeChangedSignal("Benched"):Connect(update)
 	update()
 	bb.Parent = model
 end
@@ -540,7 +618,10 @@ local function addWild(model: Instance)
 	if not model:IsA("Model") or wilds[model] or not model.PrimaryPart then
 		return
 	end
+	-- A posição da luta usa as dimensões replicadas. Animação e efeitos usam o porte local.
+	local bounds = CreatureVisual.fitWorld(model)
 	local wild: Wild = {
+		BattleRadius = bounds.Magnitude / 2,
 		Pose = Pose.new(model),
 		Model = model,
 		Base = (model:GetAttribute("Base") :: CFrame?) or model:GetPivot(),
@@ -568,10 +649,13 @@ local function addWild(model: Instance)
 	}
 	wilds[model] = wild
 	if model:GetAttribute("Miniboss") then
-		local furious = false
+		local hp0,maxHP = model:GetAttribute("HP"),model:GetAttribute("MaxHP")
+		local furious = hp0~=nil and maxHP~=nil and hp0<=maxHP*Config.Runebark.Phase
+		if wild.Pose.Fx then wild.Pose.Fx.furious = furious end
 		model:GetAttributeChangedSignal("HP"):Connect(function()
 			local hp = model:GetAttribute("HP") :: number
 			local limit = (model:GetAttribute("MaxHP") :: number)*Config.Runebark.Phase
+			if wild.Pose.Fx then wild.Pose.Fx.furious = hp<=limit end
 			if hp>limit then furious=false return end
 			if furious then return end
 			furious = true
@@ -662,7 +746,7 @@ addDummy = function(model: Model)
 	local base = (model:GetAttribute("Base") :: CFrame?) or model:GetPivot()
 	local wild: Wild = {
 		Pose = Pose.new(model), Model = model, Base = base, Phase = 0, Born = os.clock() - 10,
-		Impulse = 0, Spin = 0, Tag = nil, Ring = nil, Radius = model:GetExtentsSize().Magnitude / 2, Stars = false,
+		Impulse = 0, Spin = 0, Tag = nil, Ring = nil, Radius = model:GetExtentsSize().Magnitude / 2, BattleRadius = model:GetExtentsSize().Magnitude / 2, Stars = false,
 		From = nil, To = nil, MoveStart = 0, MoveDur = 0, Rage = 0, NextDust = 0, FacePos = nil, FaceT = 0,
 		Knock = Vector3.zero, ChargeUntil = 0, Leap = nil, Lunge = nil, Flash = nil,
 	}
@@ -677,17 +761,39 @@ addDummy = function(model: Model)
 		model:SetAttribute("HP", Config.Dummy.MaxHp)
 	end
 	wild.Tag = nameTag(model)
-	dummy = { Wild = wild, Body = body, Home = body:GetPivot() }
+	dummy = { Wild = wild, Body = body, Home = body:GetPivot(), Tilt = Vector3.zero, Vel = Vector3.zero, LastImpulse = 0 }
 end
 
--- Reação igual à de um selvagem: o golpe empurra (Knock) e dá um pulinho (Impulse), com hitstop.
--- Só o corpo se mexe; a base fica parada.
+-- Reação do boneco: cada golpe (Impulse subindo) dá um tranco que tomba o corpo em volta da base,
+-- para o lado do empurrão (Knock) ou, sem direção, para um lado ao acaso. Uma mola amortecida traz
+-- de volta balançando. A base e o pé do poste ficam parados.
+local DUMMY_SPRING, DUMMY_DAMP, DUMMY_KICK, DUMMY_MAX_TILT = 70, 6.5, 2.6, 0.42
+local dummyRng = Random.new()
 local function stepDummy(dt: number, t: number)
 	local d = dummy
 	if not d then
 		return
 	end
 	local w = d.Wild
+	if w.Impulse > d.LastImpulse + 0.05 then
+		local flat = Vector3.new(w.Knock.X, 0, w.Knock.Z)
+		local dir = if flat.Magnitude > 0.05 then flat.Unit else Vector3.zero
+		local a = dummyRng:NextNumber(0, math.pi * 2)
+		dir = (dir * 0.7 + Vector3.new(math.cos(a), 0, math.sin(a)) * (if dir.Magnitude > 0 then 0.45 else 1))
+		if dir.Magnitude > 0.01 then
+			d.Vel += dir.Unit * DUMMY_KICK * math.clamp(w.Impulse - d.LastImpulse, 0.5, 2)
+		end
+	end
+	local frozen = t < (w.HitStop or 0) or (w.Model:GetAttribute("StFrozen") or 0) > workspace:GetServerTimeNow()
+	if not frozen then
+		local step = math.min(dt, 1 / 30)
+		d.Vel += (-d.Tilt * DUMMY_SPRING - d.Vel * DUMMY_DAMP) * step
+		d.Tilt += d.Vel * step
+		if d.Tilt.Magnitude > DUMMY_MAX_TILT then
+			d.Tilt = d.Tilt.Unit * DUMMY_MAX_TILT
+			d.Vel *= 0.5
+		end
+	end
 	if not w.Model.Parent then
 		PowerFx.untrack(w.Model)
 		if rawget(wildBySpawn, "Dummy") == w then
@@ -697,11 +803,13 @@ local function stepDummy(dt: number, t: number)
 		return
 	end
 	w.Impulse = math.max(0, w.Impulse - dt * 6)
+	d.LastImpulse = w.Impulse
 	w.Spin *= math.exp(-dt * 4)
-	if t >= (w.HitStop or 0) and (w.Model:GetAttribute("StFrozen") or 0) <= workspace:GetServerTimeNow() then
+	if not frozen then
 		w.Knock = w.Knock * math.exp(-dt * 7)
-		local k = Vector3.new(w.Knock.X, 0, w.Knock.Z)
-		d.Body:PivotTo(d.Home + k + Vector3.yAxis * w.Impulse * 0.6)
+		local angle = d.Tilt.Magnitude
+		local lean = if angle > 1e-4 then CFrame.fromAxisAngle(Vector3.yAxis:Cross(d.Tilt.Unit), angle) else CFrame.identity
+		d.Body:PivotTo(CFrame.new(d.Home.Position) * lean * d.Home.Rotation)
 	end
 	if w.Tag then
 		w.Tag.Enabled = localPlayer:GetAttribute("BattleTarget") == nil
@@ -713,7 +821,7 @@ local function groundY(pos: Vector3): number?
 		groundIgnoreAt = os.clock()
 		refreshGroundIgnore()
 	end
-	local hit = workspace:Raycast(pos + Vector3.new(0, 12, 0), Vector3.new(0, -40, 0), groundParams)
+	local hit = workspace:Raycast(pos + Vector3.new(0, 12, 0), Vector3.new(0, -40, 0), floorParams)
 	if hit and hit.Instance:GetAttribute("AvoidRadius") then
 		-- Um tronco pode barrar o trajeto, mas nunca serve de piso.
 		local terrain = RaycastParams.new()
@@ -735,6 +843,16 @@ local function addFollower(model: Instance)
 	if not model:IsA("Model") or followers[model] or not model.PrimaryPart then
 		return
 	end
+	-- Nos modelos procedurais a PrimaryPart sobrepõe o WorldPivot dos pés.
+	-- Corrige só no seguidor local, antes de guardar a altura e animar a escala.
+	local body = model.PrimaryPart
+	if body:IsA("Part") and body.PivotOffset == CFrame.identity then
+		local cylinder = body.Shape == Enum.PartType.Cylinder
+		local height = if cylinder then body.Size.X else body.Size.Y
+		local upright = if cylinder then CFrame.Angles(0, 0, -math.pi / 2) else CFrame.identity
+		body.PivotOffset = upright * CFrame.new(0, -height / 2, 0)
+	end
+	local bounds = CreatureVisual.fitWorld(model)
 	local _, ext = model:GetBoundingBox()
 	local pos = model:GetPivot().Position
 	local root = ownerRoot(model)
@@ -745,6 +863,7 @@ local function addFollower(model: Instance)
 		pos = Vector3.new(pos.X, groundY(pos) or root.Position.Y - 3, pos.Z)
 	end
 	followers[model] = {
+		BattleWidth = math.max(bounds.X, bounds.Z) / 2,
 		Pose = Pose.new(model),
 		Motion = Motion.new(pos, math.max(ext.X, ext.Z) / 2, model:GetAttribute("Spd") :: number?),
 		Model = model,
@@ -776,10 +895,16 @@ local function addFollower(model: Instance)
 	Juice.burst(pos + Vector3.new(0, 1, 0), Color3.fromRGB(230, 230, 230), 6, "smoke")
 end
 
+local function clearAura(f: Follower)
+	if f.Aura then f.Aura:Destroy() f.Aura = nil end
+end
+
 local function removeFollower(model: Instance)
 	local f = followers[model :: Model]
 	if f then
+		clearAura(f)
 		followers[model :: Model] = nil
+		BenchOrbs.clear(model :: Model)
 		Juice.burst(f.Pos + Vector3.new(0, 1.5, 0), Color3.fromRGB(230, 230, 230), 8, "smoke")
 	end
 end
@@ -854,12 +979,29 @@ end
 
 local flights: { (number) -> boolean } = {}
 
+-- Reusa os vetores de seguidores e a marcação dos assentos entre quadros.
+local chains: { [number]: { Follower } } = {}
+local occupied: { [number]: boolean } = {}
+local function bySeat(a: Follower,b: Follower): boolean
+	return ((a.Model:GetAttribute("Index") :: number?) or 0) < ((b.Model:GetAttribute("Index") :: number?) or 0)
+end
+
+-- O pivô do boneco já fica na cintura. Somar meia altura mirava no chapéu.
+local function aimPoint(wild: Wild): Vector3
+	if dummy and dummy.Wild == wild then
+		return dummy.Body:GetPivot().Position+Vector3.yAxis*3.5
+	end
+	return wild.Model:GetPivot().Position+Vector3.yAxis*wild.Pose.Height*.5
+end
+
 local function step(dt: number)
 	local t = os.clock()
 	local serverTime = workspace:GetServerTimeNow()
 	SlamFx.step(serverTime)
 	local target = localPlayer:GetAttribute("BattleTarget")
 	local fighter: Vector3? = nil
+	local cam = workspace.CurrentCamera
+	local camPos = if cam then cam.CFrame.Position else Vector3.zero
 	for i = #flights, 1, -1 do
 		if flights[i](t) then
 			table.remove(flights, i)
@@ -876,6 +1018,7 @@ local function step(dt: number)
 		wild.Spin *= math.exp(-dt * 4)
 		local hop = wild.Impulse
 		local previousBase = wild.Base.Position
+		local previousLook = wild.Base.LookVector
 		local look = wild.Spin
 		local sway = 0
 		local shakeX = 0
@@ -920,7 +1063,7 @@ local function step(dt: number)
 			local right = CFrame.Angles(0, yaw, 0).RightVector
 			local strafe = right * math.sin(t * 0.9 + wild.Phase) * 0.35 -- só um balanço, sem andar de lado
 			local charging = t < wild.ChargeUntil
-			local crouch = if charging then 0.55 + math.sin(t * 40) * 0.05 else 0
+			local crouch = if charging and wild.Pose.Name ~= "Runebark" then 0.55 + math.sin(t * 40) * 0.05 else 0
 			local up = (rise - 1) * 3 + wild.Impulse
 			local pos = basePos + strafe + wild.Knock + Vector3.new(0, up, 0)
 			if wild.Lunge and not wild.Leap then
@@ -953,12 +1096,24 @@ local function step(dt: number)
 			cf = CFrame.new(pos) * CFrame.Angles(-crouch * 0.26, yaw + shakeX, sway)
 		end
 		local attack = if wild.Lunge then math.max(0, 1 - math.abs(t - wild.Lunge.Start - Config.Combat.CounterWindup) * 4) else 0
-		if t >= (wild.HitStop or 0) and (model:GetAttribute("StFrozen") or 0) <= serverTime then
-			Pose.advance(wild.Pose, (wild.Base.Position - previousBase).Magnitude, dt)
-			local dy, pitch, bank, turn = Pose.sample(wild.Pose, t, attack, if t < wild.ChargeUntil or model:GetAttribute("Stunned") then 1 else 0, wild.Phase)
-			model:PivotTo(cf * CFrame.new(0, dy, 0) * CFrame.Angles(pitch, turn, bank))
+		-- LOD (22/12/2026, ~200 selvagens): longe da câmera e fora de luta, a pose é aplicada menos
+		-- vezes por segundo; passo e tempo acumulam para a passada não perder o ritmo.
+		local lookDir = wild.Base.LookVector
+		wild.LodMove = (wild.LodMove or 0) + (wild.Base.Position - previousBase).Magnitude
+		wild.LodTurn = (wild.LodTurn or 0) + math.atan2(previousLook:Cross(lookDir).Y, previousLook:Dot(lookDir))
+		wild.LodDt = (wild.LodDt or 0) + dt
+		local camGap = (wild.Base.Position - camPos).Magnitude
+		local near = camGap < WILD_LOD_NEAR or fighting or wild.Leap ~= nil or model:GetAttribute("ReservedBy") ~= nil
+		if near or t >= (wild.LodNext or 0) then
+			wild.LodNext = t + (if camGap < WILD_LOD_FAR then 1 / 10 else 1 / 4)
+			if t >= (wild.HitStop or 0) and (model:GetAttribute("StFrozen") or 0) <= serverTime then
+				Pose.advance(wild.Pose, wild.LodMove, wild.LodDt, wild.LodTurn)
+				local dy, pitch, bank, turn = Pose.sample(wild.Pose, t, attack, if t < wild.ChargeUntil or model:GetAttribute("Stunned") then 1 else 0, wild.Phase)
+				model:PivotTo(cf * CFrame.new(0, dy, 0) * CFrame.Angles(pitch, turn, bank))
+			end
+			wild.LodMove, wild.LodTurn, wild.LodDt = 0, 0, 0
 		end
-		-- Alvo da minha luta: a barra do topo já mostra a vida; a placa some para limpar a tela.
+		-- Alvo da minha luta: a placa de combate (EnemyPlate) ou a barra do chefe mostram a vida; esta some.
 		local signaling = Signals.step(model, t)
 		if wild.Tag then
 			wild.Tag.Enabled = not signaling and localPlayer:GetAttribute("BattleTarget") == nil
@@ -971,10 +1126,11 @@ local function step(dt: number)
 	stepDummy(dt, t)
 
 	-- Agrupa por dono para manter espaço entre companheiros.
-	local chains: { [number]: { Follower } } = {}
+	for _,list in chains do table.clear(list) end
+	BenchOrbs.step(dt)
 	for model, f in followers do
 		if not model.Parent then
-			followers[model] = nil
+			removeFollower(model)
 			continue
 		end
 		local owner = (model:GetAttribute("OwnerUserId") :: number?) or 0
@@ -989,10 +1145,12 @@ local function step(dt: number)
 		table.insert(list, f)
 	end
 	Sightline.step(t, if typeof(target) == "string" then WorldFxController.wildModel(target) else nil, fighter)
-	for _, list in chains do
-		table.sort(list, function(a, b)
-			return ((a.Model:GetAttribute("Index") :: number?) or 0) < ((b.Model:GetAttribute("Index") :: number?) or 0)
-		end)
+	for owner,list in chains do
+		if #list==0 then
+			chains[owner] = nil
+			continue
+		end
+		table.sort(list,bySeat)
 		local root = ownerRoot(list[1].Model)
 		if not root then
 			continue
@@ -1007,7 +1165,7 @@ local function step(dt: number)
 		local target = targetId and wildBySpawn[targetId]
 		local fighting = target ~= nil and target.Model.Parent ~= nil and not target.Model:GetAttribute("Stunned")
 		local activeId = ownerPlayer and ownerPlayer:GetAttribute("ActiveCreature") :: string?
-		local occupied: { [number]: boolean } = {}
+		table.clear(occupied)
 		for _, member in list do
 			local seat = member.Seat
 			if seat and target and member.Model:GetAttribute("CreatureId") ~= activeId then
@@ -1033,11 +1191,38 @@ local function step(dt: number)
 				end
 			end
 			local lunge, crouch = 0, 0
+			f.Pose.Throw = 0
+			f.Pose.Shot = math.max(0,1-(t-(f.ShotFired or -1))/.36)^2
 			local tpos: Vector3? = nil
 			if target and target.Model.Parent and isActive then
 				tpos = target.Base.Position
-				slot = BattleLayout.fighter(tpos, target.Radius, base, motion.Width,
-					BattleLayout.FighterSway * math.sin(t * 1.8 + f.Phase))
+				-- Relógio do básico (servidor): época, período real (SPD/Acelerar/ritmo) e tipo do próximo golpe.
+				local holder: Instance? = if target.Model:GetAttribute("Dummy") then ownerPlayer else target.Model
+				local key = if holder == target.Model then "StrikeEpoch" else "DummyStrike"
+				local epoch = if holder then holder:GetAttribute(key) :: number? else nil
+				local P = (if holder then holder:GetAttribute(key .. "Period") :: number? else nil) or Config.Combat.BasicPeriod
+				local next = (if holder then holder:GetAttribute(key .. "Kind") :: string? else nil) or "Melee"
+				-- O servidor já anuncia o próximo tipo no instante do golpe; a troca (bote ↔ tiro) espera a
+				-- volta do bote atual terminar, para o corpo não pular de posição.
+				if not f.KindNow then
+					f.KindNow = next
+				elseif next ~= f.KindNow and next ~= f.KindNext then
+					f.KindNext, f.KindSwitch = next, t + P * 0.25
+				end
+				if f.KindNext and t >= (f.KindSwitch or 0) then
+					f.KindNow, f.KindNext = f.KindNext, nil
+				end
+				local kind = f.KindNow or next
+				-- Estilo de combate (Config/CombatStyles): a FSM do Lib/FighterBrain escolhe distância e lado.
+				local species = (f.Model:GetAttribute("Species") :: string?) or ""
+				local stage = (f.Model:GetAttribute("Stage") :: number?) or 1
+				if not FighterBrain.matches(f.Brain, species, stage) then
+					FighterBrain.destroy(f.Brain)
+					f.Brain = FighterBrain.new(species, stage)
+				end
+				local extra, turn = FighterBrain.update(f.Brain, dt, kind)
+				slot = BattleLayout.fighter(tpos, target.BattleRadius, base, f.BattleWidth,
+					BattleLayout.FighterSway * math.sin(t * 1.8 + f.Phase) + turn, extra)
 				if f.Pin and t < f.Pin.Until then
 					slot = Vector3.new(f.Pin.Pos.X, slot.Y, f.Pin.Pos.Z)
 				end
@@ -1048,25 +1233,58 @@ local function step(dt: number)
 				local casting = cast ~= nil and t < cast.Until + 0.3
 				if fighting and not casting then
 					-- Ciclo do golpe: prepara (agacha), dispara, acerta, quica de volta, descansa.
-					local P = Config.Combat.BasicPeriod
-					local epoch = (if target.Model:GetAttribute("Dummy") and ownerPlayer then ownerPlayer:GetAttribute("DummyStrike")
-						else target.Model:GetAttribute("StrikeEpoch")) :: number?
+					-- O contato cai em época + n × período, que é o instante do dano.
 					local cycles = (serverTime - (epoch or serverTime)) / P
 					-- Sem bote fantasma no começo da luta ou durante a recuperação.
-					local c = if cycles >= 0.78 then (cycles + 0.22) % 1 else 0.5
-					if c < 0.12 then
-						crouch = TweenService:GetValue(c / 0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+					local rhythm = Config.CombatStyles.rhythm(species)
+					local wind = .12*rhythm
+					local prep = wind+.1
+					local c = if cycles >= 1-prep then (cycles+prep)%1 else .6
+					if kind == "Shot" then
+						-- Tiro: agacha e dá um tranco para trás ao disparar; o projétil chega no instante do dano.
+						local contactAt = (epoch or serverTime) + math.ceil(cycles) * P
+						local shot = Config.CombatStyles.species(species).Shot
+						local aim = aimPoint(target)
+						local from = ShotFx.origin(shot,f.Model:GetPivot(),f.Height,aim)
+						local flight = math.min(ShotFx.flight(from, aim),P*.48)
+						local lead = contactAt - serverTime
+						if cycles > .4 and lead <= flight and lead > 0 and math.abs((f.ShotAt or 0) - contactAt) > 0.05 then
+							f.ShotAt = contactAt
+							f.ShotFired = t
+							ShotFx.launch(shot,from,aim,lead,target.Model,ownerPlayer==localPlayer,
+								ShotFx.size(shot,f.Height),nil,ownerPlayer~=localPlayer)
+						end
+						local since = t - (f.ShotFired or -1)
+						if since < 0.3 then
+							f.Pose.Shot = (1-since/.36)^2
+							crouch = 0
+							lunge = if shot=="Rock" then 0 else -.5*(1-since/.3)
+						elseif cycles > .4 then
+							local untilThrow = lead-flight
+							if shot=="Rock" then
+								f.Pose.Throw = math.clamp(1-untilThrow/.34,0,1)*math.clamp(untilThrow/.1,0,1)
+								f.Pose.Shot = math.clamp(1-untilThrow/.1,0,1)^2
+								crouch = f.Pose.Throw
+							else
+								crouch = .72*math.clamp(1-untilThrow/.16,0,1)
+							end
+						end
+					elseif c < wind then
+						crouch = TweenService:GetValue(c / wind, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)*rhythm*.85
 						lunge = -0.1 * crouch
-					elseif c < 0.22 then
-						local a = (c - 0.12) / 0.1
+					elseif c < prep then
+						local a = (c - wind) / 0.1
 						lunge = a * a
-						crouch = 1 - a
-					elseif c < 0.46 then
+						crouch = (1-a)*rhythm*.85
+					elseif c < prep+.24 then
 						-- Mantém a pose de contato enquanto chega a confirmação.
-						local a = math.clamp((c - 0.30) / 0.16, 0, 1)
+						local a = math.clamp((c-prep-.08) / .16, 0, 1)
 						lunge = 1 - TweenService:GetValue(a, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
 					end
 				end
+			end
+			if not tpos then
+				f.KindNow, f.KindNext = nil, nil -- fora de campo: a próxima luta começa do tipo anunciado
 			end
 			f.Knock = math.max(0, f.Knock - dt * 3)
 			local contactPose = t < (f.ContactUntil or 0) and isActive and tpos ~= nil
@@ -1094,12 +1312,36 @@ local function step(dt: number)
 			elseif not tpos then
 				slot = Motion.roam(motion, base, look, root.AssemblyLinearVelocity, side, spacing, t, i)
 			end
+			-- Reserva da luta: vira orbe em volta do Domador; no fim da luta pousa ao lado dele.
+			-- Desmaiado fora da luta (HP 0): também vira orbe (apagado, ver BenchOrbs) depois de tombar;
+			-- só pousa de novo quando for curado.
+			local down = ((f.Model:GetAttribute("HP") :: number?) or 1) <= 0
+			if not targetId or down then f.Ready = false end
+			local body = f.Model.PrimaryPart
+			if f.Ready and isActive and body and not f.Return then
+				if not f.Aura then f.Aura = PowerFx.ready(body,f.Height,ownerPlayer==localPlayer) end
+			elseif f.Aura then
+				clearAura(f)
+			end
+			local knocked = down and not tpos and f.Faint < t - 1.6
+			if (watching or knocked) and not f.Return and not f.Leap then
+				BenchOrbs.stow(f.Model, (f.Model:GetAttribute("OwnerUserId") :: number?) or 0, ownerRoot,
+					f.Pos + Vector3.yAxis * (f.Height * 0.5), f.Height, ownerPlayer == localPlayer)
+			elseif BenchOrbs.held(f.Model) then
+				if tpos then
+					BenchOrbs.burst(f.Model)
+				elseif not watching and not down then
+					local floor = Vector3.new(slot.X, groundY(slot) or f.Pos.Y, slot.Z)
+					BenchOrbs.release(f.Model, floor, nil)
+				end
+			end
 			if (slot - f.Pos).Magnitude > FOLLOW_SNAP then
 				f.Pos = slot
 				motion.Velocity = Vector3.zero
 				Juice.burst(f.Pos + Vector3.yAxis * 1.5, Theme.Gold, 8, "spark")
 			end
 			local before = f.Pos
+			local previousYaw = f.Yaw
 			local retreating = f.Return
 			if retreating and not watching then
 				f.Return = nil
@@ -1147,12 +1389,13 @@ local function step(dt: number)
 					jumpY = if a < 0.42 then peak * TweenService:GetValue(a / 0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 						else peak * (1 - ((a - 0.42) / 0.58) ^ 2)
 					leap.Pose = Vector2.new(-a * math.pi * 4, 0)
-					if a >= 0.42 and leap.Stage == 0 then
+					if leap.Mine and a >= 0.42 and leap.Stage == 0 then
 						leap.Stage = 1
 						local shell = Instance.new("Part")
 						shell.Shape = Enum.PartType.Ball
-						shell.Material = Enum.Material.Slate
-						shell.Color = Color3.fromRGB(122, 108, 96)
+						local rock = Config.CombatStyles.species(f.Pose.Name).Shot == "Rock"
+						shell.Material = if rock then Enum.Material.Slate else Enum.Material.ForceField
+						shell.Color = if rock then Color3.fromRGB(122,108,96) else leap.Color
 						shell.Transparency = 0.15
 						shell.Anchored, shell.CanCollide, shell.CanQuery, shell.CanTouch = true, false, false, false
 						shell.Size = Vector3.one * (f.Height * 1.25 + 1)
@@ -1160,13 +1403,14 @@ local function step(dt: number)
 						fire.Texture = Juice.PFX.smoke
 						fire.Color = ColorSequence.new(Color3.fromRGB(255, 190, 90), Color3.fromRGB(110, 98, 86))
 						fire.LightEmission = 0.5
-						fire.Rate = 60
+						fire.Rate = 28
 						fire.Lifetime = NumberRange.new(0.3, 0.5)
 						fire.Speed = NumberRange.new(0)
 						fire.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, shell.Size.X * 0.7), NumberSequenceKeypoint.new(1, shell.Size.X * 1.4) })
 						fire.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1) })
 						fire.Parent = shell
 						shell.Parent = Juice.folder()
+						game:GetService("Debris"):AddItem(shell,leap.Dur+1)
 						leap.Shell = shell
 						Audio.playAt("DodgeWhoosh", ground, { volume = 0.7, pitch = 0.5 })
 					end
@@ -1249,23 +1493,16 @@ local function step(dt: number)
 					local heavy = entry == "Slam" or entry == "Meteor"
 					local land = f.Pos
 					f.HitStop = t + (if heavy then 0.12 else 0.06)
-					target.HitStop = t + (if heavy then 0.12 else 0.06)
-					Juice.shockwave(land, leap.Color, (if heavy then 6 else 3.5) + motion.Width)
-					Juice.burst(land + Vector3.yAxis, leap.Color, 5, "comet", .74)
-					if heavy then
-						Juice.groundBreak(land, leap.Color:Lerp(Color3.fromRGB(170, 150, 120), 0.5), (if entry == "Meteor" then 7 else 4.5) + motion.Width)
-						Juice.burst(land + Vector3.yAxis * 0.5, Color3.fromRGB(205, 185, 150), if entry == "Meteor" then 22 else 14, "dust", 1.3)
-					end
-					if entry == "Meteor" then
-						Juice.burst(land + Vector3.yAxis, Color3.fromRGB(122, 108, 96), 12, "rocks", 1.2)
-					elseif entry == "Dash" then
-						Juice.burst(land + Vector3.yAxis * (f.Height * 0.5), leap.Color, 10, "wind", 1.2)
-					end
-					Audio.playAt("DodgeLand", land, { volume = 1, pitch = if heavy then 0.6 else 0.85 })
-					if heavy then
-						Audio.playAt("Hit", land, { volume = 0.8, pitch = 0.5 })
-					end
+					Juice.burst(land + Vector3.yAxis, leap.Color, if leap.Mine then 5 else 2, "comet", .74)
 					if leap.Mine then
+						-- A chegada só marca o chão. A reação do alvo espera SkillUsed.
+						if heavy then
+							Juice.burst(land+Vector3.yAxis*.5,Color3.fromRGB(205,185,150),8,"dust",.9)
+						elseif entry=="Dash" then
+							Juice.burst(land+Vector3.yAxis*f.Height*.5,leap.Color,6,"wind",.85)
+						end
+						Juice.shockwave(land,leap.Color,motion.Width+2)
+						Audio.playAt("DodgeLand",land,{volume=.6,pitch=if heavy then .72 else .92})
 						Juice.shake(if entry == "Meteor" then 0.45 elseif heavy then 0.32 else 0.16)
 						Juice.fovPunch(if heavy then -7 else -4, 0.3)
 						if heavy then
@@ -1290,11 +1527,25 @@ local function step(dt: number)
 					end
 				end
 			end
+			local stowedAt = BenchOrbs.anchor(f.Model)
+			if stowedAt then
+				f.Pos = Vector3.new(stowedAt.X, f.Pos.Y, stowedAt.Z)
+				motion.Velocity = Vector3.zero
+			end
 			local y = groundY(f.Pos)
 			if y then
 				f.Pos = Vector3.new(f.Pos.X, y, f.Pos.Z)
 			end
-			local contact = Pose.advance(f.Pose, ((f.Pos - before) * Vector3.new(1,0,1)).Magnitude, dt)
+			local rotation = if leap or stowedAt then 0 else f.Yaw - previousYaw
+			local delta = (f.Pos-before)*Vector3.new(1,0,1)
+			local lateral = 0
+			if tpos and delta.Magnitude > .001 then
+				-- Mede a passada real, inclusive a desaceleração ao sair do Reposition.
+				lateral = delta.Unit:Dot(CFrame.Angles(0,f.Yaw,0).RightVector)
+			end
+			local contact = Pose.advance(f.Pose, delta.Magnitude, dt, rotation, lateral)
+			local faintAge = t-f.Faint
+			f.Pose.Down = math.clamp(math.min(faintAge/.25,(1.6-faintAge)/.4),0,1)
 			local hop, tilt, roll, turn = Pose.sample(f.Pose, t,
 				math.clamp(lunge + f.Dash, 0, 1), crouch, f.Phase)
 			if f.Moving > 0.85 and contact
@@ -1344,12 +1595,26 @@ local function step(dt: number)
 				roll += leapPose.Y
 			end
 			-- Antecipação inclina para trás; o bote inclina para frente.
-			tilt += crouch * 0.14 - lunge * 0.19
+			local lean = crouch * 0.14 - lunge * 0.19
+			if f.Pose.Fx and not f.Pose.Flyer then
+				-- Quadrúpedes compridos (Dewy, Loom) inclinam menos e giram
+				-- sobre o apoio da frente ou de trás durante o bote.
+				local front = f.Pose.Bones.FootL
+				local rear = f.Pose.Bones.RearL
+				local body = f.Pose.Body
+				if body and front and rear and lean ~= 0 then
+					local support = if lean<0 then front else rear
+					local reach = math.abs(body.CFrame:PointToObjectSpace(support.WorldPosition).Z)
+					lean *= math.min(1, f.Height*.32/math.max(.01,reach))
+					offset += Vector3.yAxis*(reach*math.abs(math.sin(lean)))
+				end
+			end
+			tilt += lean
 			-- Desmaio: tomba de lado, fica um instante e levanta.
-			local faintAge = t - f.Faint
-			if faintAge < 1.6 then
-				local env = if faintAge < 0.25 then faintAge / 0.25 elseif faintAge < 1.2 then 1 else 1 - (faintAge - 1.2) / 0.4
-				roll += math.rad(85) * env
+			if f.Pose.Down>0 then
+				roll += (math.rad(85)-f.Pose.Style.Profile.Fall)*f.Pose.Down
+				local center = f.Height*.5
+				offset += Vector3.yAxis*(math.abs(math.sin(roll))*motion.Width*.5+center*(math.abs(math.cos(roll))-1))
 			end
 			if contactPose or t >= (f.HitStop or 0) then
 				local pivot = CFrame.new(f.Pos + offset) * CFrame.Angles(0, f.Yaw + turn, 0) * CFrame.Angles(tilt, 0, roll)
@@ -1360,7 +1625,8 @@ local function step(dt: number)
 					pivot *= CFrame.new(0, radius * (1 + .42 * math.sin(a * math.pi)), 0)
 						* CFrame.Angles(-2 * math.pi * a, 0, 0) * CFrame.new(0, -radius, 0)
 				end
-				f.Model:PivotTo(pivot)
+				local suction = BenchOrbs.suctionPivot(f.Model, f.Height)
+				f.Model:PivotTo(if suction then CFrame.new(suction) * pivot.Rotation else pivot)
 			end
 			if cast and (cast.Orb or cast.Ring) then
 				local a = math.clamp((t - cast.Start) / math.max(0.05, cast.Until - cast.Start), 0, 1)
@@ -1476,12 +1742,22 @@ local function castSkill(payload: any)
 	local mine = payload.UserId == localPlayer.UserId
 	local color = creatureColor(f.Model, payload.Species)
 	local entrance = payload.Slot == 0
-	VariantFx.cast(f.Model, f.Height)
+	if mine then VariantFx.cast(f.Model, f.Height) end
 	local heavy = payload.Heavy == true or entrance
 	local windup = payload.Windup or 0.6
 	local now = os.clock()
 	endCast(f)
-	local radius = math.max(5, f.Height * 1.9) * (if heavy then 1.35 else 1)
+	Pose.prepare(f.Pose,now,windup,payload.Kind=="Projectile")
+	if payload.Slot == Config.Skills.AwakeningSlot then
+		f.Ready = false
+		clearAura(f)
+	end
+	if not mine then
+		f.Cast = { Start=now, Until=now+windup, Heavy=heavy, Radius=0, NoRetreat=entrance }
+		flashModel(f.Model,color,.32,windup)
+		return
+	end
+	local radius = math.max(5, f.Height * 1.9)*Kit.weight(payload.Slot)
 	-- Aura no corpo (realce que acende durante a carga).
 	local glow = Instance.new("Highlight")
 	glow.FillColor = color
@@ -1619,7 +1895,7 @@ local function castSkill(payload: any)
 	TweenService:Create(bar, TweenInfo.new(windup, Enum.EasingStyle.Linear), { Size = UDim2.fromScale(1, 1) }):Play()
 	f.Cast = { Start = now, Until = now + windup, Heavy = heavy, Orb = orb, Ring = ring, Glow = glow, Banner = banner, Radius = radius, NoRetreat = entrance }
 	if f.Pose.Name == "Bloomback" then
-		f.Pose.Cast, f.Pose.Contact, f.Pose.Duration = payload.Skill, now + windup, windup
+		f.Pose.Cast, f.Pose.Contact, f.Pose.Duration = payload.Kind, now + windup, windup
 	end
 	Juice.burst(f.Pos + Vector3.new(0, 0.4, 0), color, if heavy then 5 else 3, "dust", .72)
 	-- Som: grito da criatura + energia subindo (mais grave e forte no poder pesado).
@@ -1648,6 +1924,7 @@ end
 local function fizzleSkill(payload: any)
 	local f = followerById(payload.CreatureId)
 	if f then
+		f.Pose.PowerAt, f.Pose.Cast, f.Pose.Contact = -10, "", 0
 		Juice.burst(f.Pos + Vector3.new(0, f.Height * 0.5, 0), Color3.fromRGB(200, 200, 210), 10, "dust", 1)
 		Audio.playAt("CaptureMiss", f.Pos, { volume = 0.4, pitch = 1.2 })
 	end
@@ -1753,7 +2030,7 @@ local function damageText(position: Vector3, amount: number, crit: boolean, big:
 		return
 	end
 	local size = (if big then 60 elseif crit then 46 else 34) + (if relation == "Strong" then 8 elseif relation == "Weak" then -6 else 0)
-	local color = if crit or big then Theme.Gold elseif relation == "Strong" then STRONG elseif relation == "Weak" then WEAK else Color3.new(1, 1, 1)
+	local color = if crit then Theme.Gold elseif relation == "Strong" then STRONG elseif relation == "Weak" then WEAK elseif big then Theme.Gold else Color3.new(1, 1, 1)
 	Juice.worldText(position, if crit then `{amount}!` else tostring(amount), color, size)
 end
 
@@ -1779,7 +2056,7 @@ local function elementCue(key: string, position: Vector3, relation: string?, min
 end
 
 -- Poderes com efeito visual próprio abaixo; os demais caem no efeito do seu tipo (Strategy).
-local SKILL_VFX = { Bolt = true, Burst = true, Dash = true, Heal = true, Shield = true, Nova = true, Barrage = true, Rush = true }
+local HEAVY_VFX = { Projectile = "Barrage", Area = "Nova", Dash = "Rush" }
 local KIND_VFX = { Projectile = "Bolt", Area = "Burst", Dash = "Dash", Heal = "Heal", Shield = "Shield" }
 
 -- Bolha de escudo no Domador (poder Escudo e entradas com escudo).
@@ -1836,7 +2113,7 @@ local function powerCtx(payload: any, f: Follower?, wild: Wild?, color: Color3, 
 		Wild = if wild then wild.Model else nil,
 		Base = if wild then wild.Base.Position else nil,
 		Radius = if wild then wild.Radius else 3,
-		Target = if wild then wild.Model:GetPivot().Position + Vector3.yAxis * (ext.Y * 0.5) else nil,
+		Target = if wild then aimPoint(wild) else nil,
 		TargetHeight = ext.Y,
 		Color = color,
 		Mine = mine,
@@ -1856,24 +2133,50 @@ local function playSkill(payload: any, launch: boolean)
 	local f = followerById(payload.CreatureId)
 	local mine = payload.UserId == localPlayer.UserId
 	local color = creatureColor(if f then f.Model else nil, payload.Species)
-	local skill = payload.Skill
-	if not SKILL_VFX[skill] then
-		skill = if payload.VfxAs and SKILL_VFX[payload.VfxAs] then payload.VfxAs else KIND_VFX[payload.Kind] or skill
-	end
+	local def = Config.Skills.ById[payload.Skill]
+	local skill = payload.VfxAs or (payload.Heavy and HEAVY_VFX[payload.Kind]) or KIND_VFX[payload.Kind]
+	local weight = Kit.weight(payload.Slot)
 	local from = if f then f.Model:GetPivot().Position + Vector3.yAxis * (f.Height * 0.55) else nil
 	local ext = if wild then wild.Model:GetExtentsSize() else Vector3.one
-	local tpos = if wild then wild.Model:GetPivot().Position + Vector3.yAxis * (ext.Y * 0.5) else nil
+	local tpos = if wild then aimPoint(wild) else nil
 	if launch then
 		endCast(f, mine)
-		if payload.Slot == 0 and tpos then
-			EntranceFx.launch(payload.Skill,tpos,payload.Travel)
+		if mine and payload.Slot == 0 and tpos and def then
+			EntranceFx.launch(def,tpos,payload.Travel,color)
 		end
-		if mine then Juice.fovPunch(if payload.Heavy then -8 else -4, 0.3) end
-		if payload.Slot == 0 and payload.Shield then
+		if mine and payload.Slot ~= Config.Skills.AwakeningSlot then Juice.fovPunch(-4*weight, 0.3) end
+		if payload.Slot == Config.Skills.AwakeningSlot and f and f.Model.Parent then
+			local gold = Theme.Gold
+			f.Ready = false
+			clearAura(f)
+			flashModel(f.Model,gold,.68,.32)
+			if mine then
+				SwapBanner.show(payload.Species,payload.Skill,gold,f.Model:GetAttribute("Stage"),true)
+				PowerFx.awaken(payload,powerCtx(payload,f,wild,color,true),Config.CombatStyles.species(payload.Species).Shot)
+				Audio.playAt("EggReveal",f.Pos,{volume=.62,pitch=1.08})
+				Juice.fovPunch(-9,.38)
+			else
+				Juice.burst(f.Pos,gold,6,"star",.85)
+			end
+		end
+		if mine and payload.Slot == 0 and payload.Shield then
 			shieldBubble(payload, color)
 		end
 		-- Entregas novas (raio, erupção, maldição, chuva, zona, invocação, cura no tempo).
-		if payload.Slot ~= 0 and PowerFx.launch(payload, powerCtx(payload, f, wild, color, mine)) then
+		if payload.Kind == "Area" and tpos and wild and mine and payload.Slot ~= 0 then
+			-- O círculo converge na posição do contato durante a viagem.
+			local part = wild.Model.PrimaryPart
+			if part then Particles.focus(part,color,weight*3,payload.Travel) end
+		end
+		if not mine and payload.Kind ~= "Projectile" and payload.Kind ~= "Dash" then
+			if from then
+				local tint = if payload.Kind=="Heal" or payload.Kind=="Regen" then Color3.fromRGB(83,255,164)
+					elseif def and def.Fortify then Config.Classes.Effects.Fortify.Color else color
+				Juice.burst(from,tint,4,"energy",.65)
+			end
+			return
+		end
+		if mine and payload.Slot ~= 0 and PowerFx.launch(payload, powerCtx(payload, f, wild, color, mine)) then
 			if f and payload.Kind ~= "Beam" then
 				f.JumpT, f.JumpH = 0, if payload.Heavy then 2 else 1
 			end
@@ -1881,13 +2184,25 @@ local function playSkill(payload: any, launch: boolean)
 		end
 		if payload.Kind == "Projectile" and from and tpos then
 			if f then f.JumpT, f.JumpH = 0, 1 end
+			-- Poder compartilhado: a cara do tiro é a da espécie (pedra, nota, água…, Config.CombatStyles.Shot).
+			local style = Config.CombatStyles.BySpecies[payload.Species]
+			local shot = if style then style.Shot else nil
+			local spread = def and def.Spread == true
 			local function fire(index: number)
 				if not wild or not wild.Model.Parent or wild.Model:GetAttribute("Stunned") then return end
 				local start = if f and f.Model.Parent then f.Model:GetPivot().Position + Vector3.yAxis * (f.Height * 0.55) else from
-				Audio.playAt("LassoThrow", start, { volume = if payload.Hits > 1 then 0.25 else 0.5, pitch = 1.3 })
-				projectile(start, payload.Surface or tpos, color, if payload.Hits > 1 then 1 else 1.4,
-					payload.Travel, if payload.Surface then nil else wild.Model, nil, payload.Normal,
-					if payload.Skill == "QuillFan" then index else nil)
+				if f then f.ShotFired = os.clock() end
+				if mine and (not shot or payload.Surface) then Audio.playAt("LassoThrow",start,{volume=.4,pitch=1.3/weight}) end
+				if shot and not payload.Surface then
+					local size = ShotFx.size(shot,if f then f.Height else 3,payload.Hits>1,weight)
+					if f then start = ShotFx.origin(shot,f.Model:GetPivot(),f.Height,tpos) end
+					local fan = if spread then (index - (payload.Hits + 1) / 2) * math.max(3,size*1.28) else nil
+					ShotFx.launch(shot,start,tpos,payload.Travel,wild.Model,mine and index==1,size,fan,not mine)
+				else
+					projectile(start, payload.Surface or tpos, color, if payload.Hits > 1 then 1 else 1.4,
+						payload.Travel, if payload.Surface then nil else wild.Model, nil, payload.Normal,
+						if spread then index else nil)
+				end
 			end
 			fire(1)
 			for i = 2, payload.Hits do task.delay((i - 1) * payload.Interval, fire, i) end
@@ -1899,22 +2214,24 @@ local function playSkill(payload: any, launch: boolean)
 				local owner = Players:GetPlayerByUserId(payload.UserId)
 				if owner and owner:GetAttribute("ActiveCreature") == payload.CreatureId and owner:GetAttribute("BattleTarget") == payload.SpawnId then
 					f.DashStart, f.DashTravel = os.clock(), payload.Travel
-					Particles.leap(f.Model,f.Height,color,payload.Travel)
+					if mine then Particles.leap(f.Model,f.Height,color,payload.Travel) end
 				end
 			end
 			dash()
 			for i = 2, payload.Hits do task.delay((i - 1) * payload.Interval, dash) end
 		elseif skill == "Heal" and f then
 			local top = f.Pos + Vector3.new(0, f.Height + 1, 0)
-			local green = Color3.fromRGB(120, 255, 140)
+			local green = Color3.fromRGB(83,255,164)
 			Particles.heal(f.Pos,f.Height)
 			Juice.worldText(top + Vector3.new(0, 1, 0), `+{payload.Healed}`, green, 40)
 			Audio.playAt("Sparkle", top, { volume = 0.7, pitch = 1.2 })
 		elseif skill == "Shield" then
-			if (payload.Skill == "SapGuard" or payload.Skill == "BudShell") and f then
-				color = if payload.Skill == "BudShell" then Color3.fromRGB(253,141,206) else Color3.fromRGB(153,244,80)
+			-- Escudo com Espinhos ganha a cor dos Espinhos; com cura, partículas e o número.
+			if def and def.Thorns then color = Config.Classes.Effects.Thorns.Color
+			elseif def and def.Fortify then color = Config.Classes.Effects.Fortify.Color end
+			if def and (def.Heal or 0) > 0 and f then
 				Particles.heal(f.Pos,f.Height)
-				if payload.Healed>0 then Juice.worldText(f.Pos+Vector3.yAxis*(f.Height+1),`+{payload.Healed}`,color,36) end
+				if (payload.Healed or 0)>0 then Juice.worldText(f.Pos+Vector3.yAxis*(f.Height+1),`+{payload.Healed}`,Color3.fromRGB(83,255,164),36) end
 			end
 			shieldBubble(payload, color)
 			if f then
@@ -1924,6 +2241,9 @@ local function playSkill(payload: any, launch: boolean)
 		return
 	end
 	local function impact(scale: number)
+		local progress = (payload.Index-1)/math.max(1,payload.Hits-1)
+		local ramp = if def and def.Ramp then .8+.4*progress else 1
+		scale *= weight*ramp*(if mine then 1 else .52)
 		if not wild or not tpos then
 			return
 		end
@@ -1937,10 +2257,9 @@ local function playSkill(payload: any, launch: boolean)
 		end
 		wild.Impulse = math.max(wild.Impulse, 0.8 * scale)
 		wild.Spin += 0.4 * scale
-		if payload.Skill ~= "Eclipse" then
-			local power = if payload.Index < payload.Hits then .49 elseif payload.Slot == 0 then .85 else .65 + scale*.37
-			Juice.impact(tpos,color,power)
-		end
+		wild.Pose.HitAt = stop
+		local last = payload.Index == payload.Hits
+		Kit.contact(if f then f.Model else nil,tpos,color,payload.Kind,weight*ramp*(if last then 1.18 else .62),mine,last)
 		flashModel(wild.Model, Color3.new(1, 1, 1), 0.7, 0.2)
 		if from then
 			local push = Vector3.new(tpos.X - from.X, 0, tpos.Z - from.Z)
@@ -1948,14 +2267,18 @@ local function playSkill(payload: any, launch: boolean)
 				wild.Knock += push.Unit * (0.8 * scale)
 			end
 		end
-		Audio.playAt("Hit", tpos, { volume = 0.6, pitch = 1.05 - scale * 0.1 })
+		if not mine then return end
+		if payload.Kind=="Projectile" and f then
+			local shot = Config.CombatStyles.species(payload.Species).Shot
+			ShotFx.contact(shot,tpos,wild.Base.Position,ShotFx.size(shot,f.Height,payload.Hits>1,weight),last)
+		end
 		local spread = (payload.Index - (payload.Hits + 1) / 2) * 1.25
 		local right = if workspace.CurrentCamera then workspace.CurrentCamera.CFrame.RightVector else Vector3.xAxis
 		damageText(tpos + right * spread + Vector3.yAxis * (ext.Y * 0.6 + 1), payload.Damage, payload.Crit, scale >= 2, payload.Element)
+		if payload.Crit and payload.Index == 1 then Juice.burst(tpos,Theme.Gold,3,"slash",1) end
 		if payload.Index == 1 then
 			elementCue(payload.SpawnId, tpos + Vector3.yAxis * (ext.Y * 0.6 + 2.6), payload.Element, mine, payload, true)
 		end
-		Audio.playAt("CaptureHit", tpos, { volume = 0.5 + 0.2 * scale, pitch = 0.9 - 0.1 * scale + math.random() * 0.1 })
 		if mine then
 			Juice.shake(0.1 * scale)
 			if scale >= 1.5 then
@@ -1967,6 +2290,10 @@ local function playSkill(payload: any, launch: boolean)
 	end
 	if not wild or not tpos then return end
 	local final = payload.Index == payload.Hits
+	if not mine then
+		if (payload.Damage or 0)>0 then impact(if final then 1 else .58) end
+		return
+	end
 	if f and (payload.Damage or 0) > 0 and (payload.Index == 1 or final) then
 		-- Variante: assinatura do elemento no acerto (brasas, respingo, folhas, pedras, runas...).
 		VariantFx.impact(f.Model, tpos, if final then 1.2 else 0.8)
@@ -1982,11 +2309,8 @@ local function playSkill(payload: any, launch: boolean)
 		return
 	end
 	if payload.Slot == 0 then
-		EntranceFx.contact(payload.Skill,wild.Base.Position,tpos,color,payload.Index,final)
+		if def then EntranceFx.contact(def,wild.Base.Position,tpos,color,payload.Index,final) end
 		impact(if final then 1.85 else .52)
-	elseif payload.Skill=="BriarSurge" then
-		EntranceFx.roots(if final then "Crush" else "Thorns",wild.Base.Position,3+payload.Index*1.5)
-		impact(if final then 2.25 else .75)
 	elseif not final then
 		impact(if skill == "Rush" then 0.85 else 0.48)
 	elseif skill == "Nova" then
@@ -2027,6 +2351,10 @@ local function slamCharge(payload: any)
 		local target = followerById(payload.CreatureId)
 		if target then
 			target.Pin = { Pos = payload.Position, Until = os.clock() + remaining + 0.2 }
+			-- Marcado pela artimanha: este golpe pesa mais; a troca salva.
+			if payload.Marked and payload.UserId == localPlayer.UserId then
+				Juice.worldText(target.Pos + Vector3.yAxis * (target.Height + 2.6), Locale.t("trick.marked"), Config.WildTricks.FoeColor.Mark, 34)
+			end
 		end
 	end
 	local mine = payload.UserId == localPlayer.UserId
@@ -2080,6 +2408,7 @@ local function hurtFollower(payload: any, heavy: boolean)
 	local pos = f.Model:GetPivot().Position + Vector3.yAxis * (f.Height * 0.55)
 	f.Knock = if heavy then 1 else 0.64
 	f.HitStop = os.clock() + (if heavy then 0.085 else 0.045)
+	f.Pose.HitAt = f.HitStop
 	flashModel(f.Model, Theme.Bad, 0.6, 0.2)
 	Juice.impact(pos, Color3.fromRGB(255, 115, 80), if heavy then 0.95 else 0.65)
 	Audio.playAt("Hit", pos, { volume = 0.55, pitch = if heavy then 0.64 else 0.86 })
@@ -2167,6 +2496,7 @@ local function slamImpact(payload: any)
 end
 
 
+local trickHints: { [string]: boolean } = {} -- dica de cada efeito de artimanha já mostrada nesta sessão
 local function onFx(name: string, payload: any)
 	if name == "TamerMagic" then
 		local wild = wildBySpawn[payload.SpawnId]
@@ -2180,7 +2510,7 @@ local function onFx(name: string, payload: any)
 				end
 			end
 		end
-		SpellFx.show(payload, wild and wild.Model, pet, allies)
+		SpellFx.show(payload, wild and wild.Model, pet, allies, spellStars(payload, payload.Id))
 	elseif name == "CaptureSuccess" then
 		if not payload.Position then
 			return
@@ -2315,28 +2645,40 @@ local function onFx(name: string, payload: any)
 		local crit = payload.Crit == true
 		local color = if crit then Theme.Gold elseif f then creatureColor(f.Model) else Theme.Energy
 		local height = wild.Model:GetExtentsSize().Y
-		local center = wild.Model:GetPivot().Position + Vector3.yAxis * (height * 0.5)
+		local center = aimPoint(wild)
 		local point = center
-		local stop = os.clock() + (if crit then 0.085 else 0.04)
+		local rhythm = Config.CombatStyles.rhythm(if f then f.Pose.Name else nil)
+		local stop = os.clock() + (if crit then 0.085 else 0.04)*rhythm
+		local shot = payload.Kind == "Shot" -- tiro do estilo à distância/híbrido (Lib/ShotFx): sem bote
 		if f and f.Model.Parent then
 			local from = f.Model:GetPivot().Position + Vector3.yAxis * (f.Height * 0.5)
 			local delta = (center - from) * Vector3.new(1, 0, 1)
 			if delta.Magnitude > 0.01 then
-				local depth = math.min(delta.Magnitude * 0.75, wild.Radius * 0.58)
+				local depth = math.min(delta.Magnitude * 0.75, wild.Radius * (if shot then 0.4 else 0.58))
 				point = center - delta.Unit * depth
 				wild.Knock += delta.Unit * (if crit then 0.72 else 0.35)
 			end
-			f.ContactUntil = stop
+			if not shot then
+				f.ContactUntil = stop
+			end
 		end
 		wild.HitStop = stop
 		wild.Impulse = math.max(wild.Impulse, if crit then 0.9 else 0.4)
-		Juice.impact(point, color, if crit then 1.12 else 0.63)
+		wild.Pose.HitAt = stop
+		Kit.contact(if f then f.Model else nil,point,color,payload.Kind or "Melee",
+			rhythm*(if crit then 1.19 else .81),payload.UserId == localPlayer.UserId,true)
 		flashModel(wild.Model, if crit then Theme.Gold else Color3.new(1, 1, 1), 0.6, 0.15)
-		Audio.playAt("Hit", point, { volume = if crit then 0.75 else 0.45, pitch = if crit then 0.75 else 1.05 })
 		if payload.UserId == localPlayer.UserId then
+			if shot and f then
+				local kind = Config.CombatStyles.species(f.Pose.Name).Shot
+				ShotFx.contact(kind,center,wild.Base.Position,ShotFx.size(kind,f.Height),true)
+			end
 			damageText(center + Vector3.yAxis * (height * 0.5 + 0.7), payload.Damage, crit, nil, payload.Element)
 			elementCue(payload.SpawnId, center + Vector3.yAxis * (height * 0.5 + 2.3), payload.Element, true, payload, true)
-			if crit then Juice.shake(0.12) end
+			if crit then
+				Juice.burst(point,Theme.Gold,3,"slash",.86)
+				Juice.shake(0.12)
+			end
 		end
 	elseif name == "SpellConfirmed" then
 		local wild = wildBySpawn[payload.SpawnId]
@@ -2429,7 +2771,8 @@ local function onFx(name: string, payload: any)
 		light.Parent = orb
 		orb.Parent = Juice.folder()
 		local mastery=payload.Mastery or (if mine then Config.Spells.levelOf(StateController.data and StateController.data.Grimoire,"Pulse") else 1)
-		local rings = SpellFx.pulse(orb,charged,mastery)
+		local stars = spellStars(payload, "Pulse")
+		local rings = SpellFx.pulse(orb,charged,mastery,stars)
 		local stopPlasma = Particles.coat(orb,ARCANE,if charged then 1.6 else 1)
 		local start = os.clock()
 		local length = (endPoint - origin).Magnitude
@@ -2456,7 +2799,7 @@ local function onFx(name: string, payload: any)
 				orb:Destroy()
 			end)
 			if payload.Normal then
-				SpellFx.surface(endPoint,payload.Normal,ARCANE,if charged then "Charged" else "Pulse",mine)
+				SpellFx.surface(endPoint,payload.Normal,ARCANE,if charged then "Charged" else "Pulse",mine,mastery,stars)
 			elseif not payload.Hit then
 				-- Sem superfície até o alcance máximo.
 				Juice.burst(endPoint, ARCANE, 8, "specs", 0.8)
@@ -2505,11 +2848,72 @@ local function onFx(name: string, payload: any)
 				wild.HitStop = math.max(wild.HitStop or 0, os.clock() + 0.085)
 			end
 		end
+	elseif name == "TeamBuff" then
+		-- Efeito de equipe aplicado (Config/Classes): nome do efeito sobe do Runan, explosão na cor e som.
+		local f = followerById(payload.CreatureId)
+		local mine = payload.UserId == localPlayer.UserId
+		if f and f.Model.Parent then
+			local height = f.Model:GetExtentsSize().Y
+			for i, effect in payload.Effects or {} do
+				local def = Config.Classes.Effects[effect]
+				if def then
+					task.delay((i - 1) * 0.14, function()
+						if not f.Model.Parent then return end
+						if mine then Juice.worldText(f.Pos + Vector3.yAxis * (height + 1.6 + (i - 1) * 1.2), Locale.t("fx.pop." .. effect), def.Color, 36) end
+						Juice.burst(f.Pos + Vector3.yAxis * height * 0.5, def.Color, if mine then 12 else 4, "specs", 1.1)
+					end)
+				end
+			end
+			Audio.playAt("EggShimmer", f.Pos, { volume = if mine then 0.75 else 0.4, pitch = 1.25 })
+			local first = Config.Classes.Effects[(payload.Effects or {})[1]]
+			if mine and first then
+				Juice.flash(first.Color, 0.12)
+			end
+		end
+	elseif name == "Inspired" then
+		-- Quem entrou aproveitou o Inspirar: recargas pela metade.
+		local f = followerById(payload.CreatureId)
+		local color = Config.Classes.Effects.Inspire.Color
+		if f and f.Model.Parent then
+			local height = f.Model:GetExtentsSize().Y
+			local mine = payload.UserId == localPlayer.UserId
+			if mine then Juice.worldText(f.Pos + Vector3.yAxis * (height + 2.4), Locale.t("fx.inspired"), color, 34) end
+			Juice.burst(f.Pos + Vector3.yAxis * height * 0.5, color, if mine then 14 else 4, "star", 1.2)
+			Audio.playAt("Sparkle", f.Pos, { volume = 0.6, pitch = 1.4 })
+		end
+	elseif name == "AwakenReady" then
+		-- Energia Rúnica chegou a 100%: o Runan brilha em dourado (o som e o pop do botão ficam no HUD).
+		local f = followerById(payload.CreatureId)
+		local gold = Color3.fromRGB(255, 214, 110)
+		if f and f.Model.Parent then
+			local height = f.Model:GetExtentsSize().Y
+			f.Ready = true
+			local mine = payload.UserId == Players.LocalPlayer.UserId
+			if mine then
+				Juice.worldText(f.Pos + Vector3.yAxis * (height + 2.4), Locale.t("fx.awakenReady"), gold, 34)
+			end
+			Juice.burst(f.Pos + Vector3.yAxis * height * 0.5, gold, if mine then 22 else 10, "star", 1.3)
+			flashModel(f.Model, gold, 0.5, 0.25)
+		end
+	elseif name == "ThornsHit" then
+		-- Espinhos devolveram parte do golpe ao selvagem.
+		local wild = wildBySpawn[payload.SpawnId]
+		local color = Config.Classes.Effects.Thorns.Color
+		if wild then
+			local cf, ext = wild.Model:GetBoundingBox()
+			wild.Pose.HitAt = os.clock()
+			local mine = payload.UserId == localPlayer.UserId
+			if mine then Juice.worldText(cf.Position + Vector3.yAxis * (ext.Y * 0.5 + 1.4), Locale.t("fx.thornsHit", { n = payload.Damage or 0 }), color, 32) end
+			Juice.burst(cf.Position, color, if mine then 10 else 3, "shards", 1)
+			flashModel(wild.Model, color, 0.4, 0.15)
+			Audio.playAt("CaptureHit", cf.Position, { volume = 0.5, pitch = 1.5 })
+		end
 	elseif name == "StatusTick" then
 		local wild = wildBySpawn[payload.SpawnId]
 		if wild then
 			local cf, ext = wild.Model:GetBoundingBox()
-			PowerFx.statusTick(payload, cf.Position, ext.Y)
+			if payload.UserId == localPlayer.UserId then PowerFx.statusTick(payload, cf.Position, ext.Y)
+			else Juice.burst(cf.Position,Theme.Energy,2,"specs",.5) end
 			flashModel(wild.Model, if payload.Kind=="Burn" then Color3.fromRGB(255,120,50) else Color3.fromRGB(150,235,90), 0.45, 0.15)
 		end
 	elseif name == "WildCharge" then
@@ -2522,6 +2926,72 @@ local function onFx(name: string, payload: any)
 		end
 	elseif name == "WildImpact" then
 		slamImpact(payload)
+	elseif name == "WildTrick" then
+		-- Artimanha em aviso (Config/WildTricks): medalhão do poder ao lado do selvagem; ele treme carregando.
+		local wild = wildBySpawn[payload.SpawnId]
+		if wild and wild.Model.Parent then
+			wild.Rage = os.clock() + (payload.Delay or 1)
+			WildTrickFx.cast(payload, wild.Model)
+		end
+	elseif name == "WildTrickCancelled" then
+		local wild = wildBySpawn[payload.SpawnId]
+		if wild then
+			wild.Rage = 0
+			if payload.Interrupted then
+				wild.Pose.HitAt = os.clock() -- tranco de quem foi cortado
+			end
+		end
+		WildTrickFx.cancelled(payload, wild and wild.Model)
+	elseif name == "WildTrickUsed" then
+		local wild = wildBySpawn[payload.SpawnId]
+		if wild and wild.Model.Parent then
+			local f = followerById(payload.CreatureId)
+			local mine = payload.UserId == localPlayer.UserId
+			wild.Rage = 0
+			wild.Impulse = math.max(wild.Impulse, 1.3)
+			if payload.Self then
+				WildTrickFx.watch(wild.Model)
+			end
+			WildTrickFx.used(payload, wild.Model, f and f.Model, function(from, to, color, size, flight)
+				projectile(from, to, color, size, flight)
+			end, function()
+				hurtFollower(payload, payload.Heavy == true)
+			end)
+			if payload.Foe and f then
+				if payload.Foe == "Root" then
+					-- Preso: o Runan finca as patas onde está até soltar (ou trocar).
+					f.Pin = { Pos = f.Pos, Until = os.clock() + Config.WildTricks.FoeDuration }
+				end
+				-- Primeira vez de cada efeito na sessão: uma dica curta de como responder (trocar).
+				if mine and not trickHints[payload.Foe] then
+					trickHints[payload.Foe] = true
+					local value = math.round((Config.WildTricks.Values[payload.Foe] or 0) * 100)
+					task.delay(0.5, function()
+						local NotifyController = require(script.Parent.NotifyController) :: any
+						NotifyController.show(Locale.t("trick.hud." .. payload.Foe, { n = value }), "info")
+					end)
+				end
+			end
+		end
+	elseif name == "WildHeal" then
+		local wild = wildBySpawn[payload.SpawnId]
+		if wild and wild.Model.Parent then
+			WildTrickFx.heal(payload, wild.Model)
+		end
+	elseif name == "WildThornsHit" then
+		-- Espinhos do selvagem: o golpe do Runan voltou para ele (número já vem no texto dos espinhos).
+		local wild = wildBySpawn[payload.SpawnId]
+		local f = followerById(payload.CreatureId)
+		if wild and wild.Model.Parent then
+			WildTrickFx.thorns(payload, wild.Model, f and f.Model)
+		end
+		hurtFollower({ CreatureId = payload.CreatureId, UserId = payload.UserId, Damage = 0 }, false)
+	elseif name == "FoeCleansed" then
+		local f = followerById(payload.CreatureId)
+		if f and table.find(payload.Effects or {}, "Root") then
+			f.Pin = nil
+		end
+		WildTrickFx.cleansed(payload, f and f.Model)
 	elseif name == "TeamXp" then
 		-- O time inteiro ganhou XP (vitória ou doma). Quem subiu de nível ganha coluna de luz.
 		local mine = payload.UserId == localPlayer.UserId
@@ -2570,6 +3040,8 @@ local function onFx(name: string, payload: any)
 		if f then
 			f.JumpT, f.JumpH = 0, 1.2
 			f.Faint = os.clock()
+			f.Ready = false
+			clearAura(f)
 			flashModel(f.Model, Color3.fromRGB(180, 180, 200), 0.8, 0.6)
 			Juice.burst(f.Pos + Vector3.new(0, 1.5, 0), Color3.fromRGB(220, 220, 230), 10, "smoke")
 			Juice.burst(f.Pos + Vector3.new(0, f.Height + 1, 0), Theme.Gold, 8, "star", 0.7)
@@ -2592,6 +3064,8 @@ local function onFx(name: string, payload: any)
 				end
 				prev.Leap = nil
 				endCast(prev, mine)
+				clearAura(prev)
+				prev.Pose.PowerAt = -10
 				prev.Cast, prev.Pin, prev.DashStart = nil, nil, nil
 				local prevColor = creatureColor(prev.Model)
 				if not payload.Auto then
@@ -2600,7 +3074,7 @@ local function onFx(name: string, payload: any)
 					prev.JumpT = 1
 					-- Saída visível: brilho, rastro e um "puf" de luz na cor de quem sai.
 					flashModel(prev.Model, Color3.new(1, 1, 1), 0.8, 0.4)
-					Particles.leap(prev.Model, prev.Height, prevColor, payload.Leap)
+					if mine then Particles.leap(prev.Model, prev.Height, prevColor, payload.Leap) end
 					Juice.burst(prev.Pos + Vector3.yAxis * (prev.Height * 0.5), prevColor, 12, "spark", 1)
 				end
 				Juice.burst(prev.Pos + Vector3.yAxis * 0.4, Color3.fromRGB(205, 185, 150), 8, "dust", 1)
@@ -2611,9 +3085,15 @@ local function onFx(name: string, payload: any)
 				endLeap(f, f.Leap)
 			end
 			f.Return, f.Seat = nil, nil
+			-- Quem entra estava na reserva como orbe: estoura do orbe ao lado do Domador e salta dali.
+			local fromOrb = BenchOrbs.burst(f.Model)
+			if fromOrb then
+				f.Pos = Vector3.new(fromOrb.X, groundY(fromOrb) or f.Pos.Y, fromOrb.Z)
+				f.Motion.Velocity = Vector3.zero
+			end
 			local entry = payload.Entry or "Slam"
 			local latency = math.clamp(workspace:GetServerTimeNow() + payload.Leap - payload.LandAt, 0, payload.Leap * .65)
-			if entry == "Slam" or entry == "Dash" or entry == "Meteor" then
+			if mine and (entry == "Slam" or entry == "Dash" or entry == "Meteor") then
 				Particles.leap(f.Model,f.Height,color,payload.Leap-latency)
 			end
 			f.Leap = {
@@ -2622,15 +3102,15 @@ local function onFx(name: string, payload: any)
 			}
 			f.Pin = nil
 			f.JumpT, f.JumpDuration = 1, nil
-			Juice.burst(f.Pos + Vector3.yAxis * 0.5, color, 14, "spark")
-			Juice.shockwave(f.Pos, color, 5)
+			Juice.burst(f.Pos + Vector3.yAxis * 0.5, color, if mine then 14 else 4, "spark")
+			if mine then Juice.shockwave(f.Pos, color, 5) end
 			Audio.playAt("Roar", f.Pos, { volume = 0.8, pitch = 1.2 })
 			flashModel(f.Model, color, 0.7, 0.35)
 			if mine then
 				Audio.play("Equip", { volume = 0.6, pitch = 0.85 })
 				Audio.play("CaptureStart", { volume = 0.45, pitch = 1.3 })
 				Juice.fovPunch(5, 0.35)
-				SwapBanner.show(payload.Species or (f.Model:GetAttribute("Species") :: string?) or "?", payload.Entrance or "GrandEntrance", color)
+				SwapBanner.show(payload.Species or (f.Model:GetAttribute("Species") :: string?) or "?", payload.Entrance or "GrandEntrance", color, f.Model:GetAttribute("Stage") :: number?)
 			end
 		elseif f then
 			f.JumpT, f.JumpH = 0, 2
@@ -2748,14 +3228,14 @@ local function onFx(name: string, payload: any)
 			local sp = Config.Species.ById[wild.Model:GetAttribute("Species") :: string]
 			local el = sp and Config.Elements.ById[sp.Element]
 			local essence = if variant then VariantFx.color(variant) elseif el then el.Color else color
-			table.insert(flights, essenceFx(wild.Model, pos, essence, payload.UserId, onAbsorb))
+			table.insert(flights, essenceFx(wild.Model, pos, essence, payload.UserId, onAbsorb,wild.Pose.Style.Profile.Fall))
 		elseif onAbsorb then
 			onAbsorb(1)
 		end
 		-- Vitória: o time do dono comemora pulando e soltando estrelas, um depois do outro.
 		local n = 0
 		for model, fl in followers do
-			if model:GetAttribute("OwnerUserId") == payload.UserId then
+			if mine and model:GetAttribute("OwnerUserId") == payload.UserId then
 				n += 1
 				task.delay(0.75 + 0.15 * n, function()
 					fl.JumpT, fl.JumpH = 0, 3.5
@@ -2826,6 +3306,8 @@ end
 
 function WorldFxController.Start()
 	task.spawn(Particles.preload)
+	require(script.Parent.Parent.Lib.TeamBuffFx).start() -- efeitos de equipe no Runan em campo (Config/Classes)
+	WildTrickFx.start() -- artimanhas dos selvagens: auras no selvagem e no Runan em campo (Config/WildTricks)
 	for _, m in CollectionService:GetTagged("WildCreature") do
 		addWild(m)
 	end
@@ -2837,6 +3319,14 @@ function WorldFxController.Start()
 	CollectionService:GetInstanceAddedSignal("FollowerCreature"):Connect(addFollower)
 	CollectionService:GetInstanceRemovedSignal("FollowerCreature"):Connect(removeFollower)
 	RunService.PreRender:Connect(step)
+	Net.event("BattleState").OnClientEvent:Connect(function(state: any)
+		for model,f in followers do
+			if model:GetAttribute("OwnerUserId")==localPlayer.UserId then
+				local energy = state.Energy and state.Energy[model:GetAttribute("CreatureId")]
+				f.Ready = (energy or 0)>=Config.Combat.Awakening.Max
+			end
+		end
+	end)
 	Net.event("Fx").OnClientEvent:Connect(onFx)
 end
 

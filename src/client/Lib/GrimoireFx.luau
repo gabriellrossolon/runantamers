@@ -12,15 +12,18 @@ local Theme=require(UI.Theme)
 local Rune=require(UI.RuneView)
 local Audio=require(script.Parent.Audio)
 local Juice=require(script.Parent.Juice)
+local StarFx=require(script.Parent.StarFx)
 local Fx={}
 local u=UDim2.fromScale
 local mid=Vector2.one*.5
 local gold=Theme.Gold
-local function arrive(id:string,have:number,need:number,level:number,form:boolean,learned:boolean)
+-- mode: "star" = fragmento para a próxima estrela (magia já aprendida); "ascend" = magia subiu de estrela.
+local function arrive(id:string,have:number,need:number,level:number,form:boolean,learned:boolean,mode:string?,stars:number?,count:number?)
 	local color=Spells.Defs[id].Color
-	local shard=need>0 and not learned
+	local shard=need>0 and not learned and mode~="ascend"
 	local complete=shard and have>=need
-	local big=form or complete or learned
+	local ascend=mode=="ascend"
+	local big=form or complete or learned or ascend
 	local accent=if big then gold else color
 	local t=Locale.t
 	local pg=player:FindFirstChildOfClass("PlayerGui")
@@ -39,16 +42,22 @@ local function arrive(id:string,have:number,need:number,level:number,form:boolea
 	Build.new("Frame",{Name="Backdrop",Size=u(1,1),ZIndex=0,BackgroundColor3=Color3.new(1,1,1),
 		Parent=card},{Build.corner(),Build.gradient(color:Lerp(Theme.BgDark,.77),Theme.BgDark,18)})
 	Debris:AddItem(card,if big then 3.3 else 2.25)
-	local rune=Rune.rune(card,id,.16,.5,.26,.85,have,need,complete or learned)
+	-- Fragmento de estrela: a runa já está inteira (não desenha 50 pedaços).
+	local rune=Rune.rune(card,id,.16,.5,.26,.85,if mode then 1 else have,if mode then 0 else need,complete or learned or ascend)
 	local function label(str:string,y:number,h:number,size:number,tint:Color3)
 		Build.text({Text=str,Position=u(.31,y),Size=u(.65,h),MaxTextSize=size,TextColor3=tint,Parent=card})
 	end
-	local header=if form then "magic.newForm" elseif learned then "magic.unlocked"
-		elseif complete then "magic.readyRune" elseif shard then "magic.shardTitle" else "magic.rankUp"
-	label(t(header),.055,.245,if big then 24 else 15,accent)
-	label(t("magic."..id)..(if shard then "  "..have.."/"..need else ""),.31,.36,28,Theme.Text)
-	if shard then
-		Rune.bar(card,.33,if complete then .679 else .78,.61,.065,accent,have/need,(have-1)/need)
+	local header=if ascend then "magic.ascended" elseif form then "magic.newForm" elseif learned then "magic.unlocked"
+		elseif complete and mode=="star" then "magic.starReady" elseif complete then "magic.readyRune"
+		elseif shard then "magic.shardTitle" else "magic.rankUp"
+	label(t(header)..(if shard and count and count>1 then "  ×"..count else ""),.055,.245,if big then 24 else 15,accent)
+	label(t("magic."..id)..(if shard then "  "..math.min(have,need).."/"..need else ""),.31,.36,28,Theme.Text)
+	if ascend then
+		local line=Build.text({Text=StarFx.rich(stars or 1,Spells.Stars.Max),RichText=true,Position=u(.31,.68),Size=u(.65,.25),MaxTextSize=24,Parent=card})
+		Build.pop(line,.3)
+	elseif shard then
+		local from=math.max(0,have-(count or 1))
+		Rune.bar(card,.33,if complete then .679 else .78,.61,.065,accent,math.min(1,have/need),math.min(1,from/need))
 		if complete then label(t("magic.takeLyra"),.76,.21,17,gold) end
 	elseif learned then
 		Rune.pips(card,1,.43,.82,.4,.085)
@@ -96,10 +105,11 @@ local function arrive(id:string,have:number,need:number,level:number,form:boolea
 	end)
 end
 
-function Fx.shard(id:string,have:number,need:number,position:Vector3?)
+function Fx.shard(id:string,have:number,need:number,position:Vector3?,star:boolean?,count:number?)
 	local color=Spells.Defs[id].Color
 	local char=player.Character
-	if not position or not char then arrive(id,have,need,0,false,false) return end
+	local mode=if star then "star" else nil
+	if not position or not char then arrive(id,have,need,0,false,false,mode,nil,count) return end
 	local origin=position+Vector3.yAxis*1.2
 	local stone=Instance.new("Part")
 	stone.Name="RuneShard"
@@ -156,7 +166,17 @@ function Fx.shard(id:string,have:number,need:number,position:Vector3?)
 			if face:IsA("Decal") then face.Transparency=1 end
 		end
 	end
-	arrive(id,have,need,0,false,false)
+	arrive(id,have,need,0,false,false,mode,nil,count)
+end
+-- Magia subiu de estrela (Lyra): carta grande com as estrelas novas, coluna de luz e pop no painel.
+function Fx.ascended(id:string,stars:number,body:Frame?)
+	if body then
+		local button=body:FindFirstChild("Ascend",true)
+		if button and button:IsA("GuiButton") then Build.pop(button,.22) end
+		local detail=body:FindFirstChild("Detail",true)
+		if detail and detail:IsA("GuiObject") then Build.flash(detail,gold,.3) end
+	end
+	arrive(id,0,0,0,true,false,"ascend",stars)
 end
 function Fx.mastery(id:string,level:number,form:boolean)
 	arrive(id,0,0,level,form,false)

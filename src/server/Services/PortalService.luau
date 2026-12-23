@@ -44,6 +44,7 @@ type Trip = {
 	Token: number, Root: BasePart, Character: Model, World: string,
 	Arrival: BasePart?, PlaceId: number?, Covered: boolean, Loaded: boolean, Sent: boolean,
 	Origin: CFrame, Previous: string, Focus: boolean,
+	Recall: boolean?, OnDone: ((boolean) -> ())?, -- retorno à cidade (RecallService)
 }
 local pending: {[Player]: Trip} = {}
 local serial = 0
@@ -63,6 +64,9 @@ local function release(player: Player, trip: Trip, failed: boolean)
 		SyncService.fx(player, "PortalCancel", { Token = trip.Token })
 		SyncService.notify(player, "n.teleportFailed", nil, "error")
 	end
+	local done = trip.OnDone
+	trip.OnDone = nil
+	if done then task.spawn(done, not failed) end
 end
 
 local function commit(player: Player, trip: Trip)
@@ -88,7 +92,10 @@ local function commit(player: Player, trip: Trip)
 		local target = CFrame.new(ground.Position + Vector3.yAxis * (height + 0.06)) * arrival.CFrame.Rotation
 		trip.Character:PivotTo(target)
 		player:SetAttribute("World", trip.World)
-		SyncService.fx(player, "PortalArrived", { Token = trip.Token, Target = target, Ground = ground.Position })
+		SyncService.fx(player, "PortalArrived", { Token = trip.Token, Target = target, Ground = ground.Position, Recall = trip.Recall })
+		local done = trip.OnDone
+		trip.OnDone = nil
+		if done then task.spawn(done, true) end
 	elseif trip.PlaceId then
 		local options = Instance.new("TeleportOptions")
 		options:SetTeleportData({ From = Config.Worlds.current(), World = trip.World })
@@ -135,6 +142,8 @@ function PortalService.sendHome(player: Player)
 	end
 end
 
+local begin: (Player, Model, BasePart, string, BasePart?, number?, CFrame, CFrame?, ((boolean) -> ())?) -> ()
+
 function PortalService.travel(player: Player, id: string, gate: BasePart)
 	local data = DataService.get(player)
 	local character = player.Character
@@ -177,11 +186,18 @@ function PortalService.travel(player: Player, id: string, gate: BasePart)
 	local depth = (gate.Position-root.Position):Dot(normal)
 	local side = if depth < 0 then -1 else 1
 	local retreat = normal * side * math.max(0, gate.Size.Z / 2 + 5 - math.abs(depth))
+	begin(player, character, root, id, arrival, remoteId, character:GetPivot() - retreat, gate.CFrame, nil)
+end
+
+-- Início comum da viagem (portal ou retorno): reserva, carrega o destino e manda o cliente cobrir a tela.
+begin = function(player: Player, character: Model, root: BasePart, id: string, arrival: BasePart?, remoteId: number?,
+	origin: CFrame, gate: CFrame?, onDone: ((boolean) -> ())?)
 	serial += 1
 	local trip: Trip = {
 		Token = serial, Root = root, Character = character, World = id, Arrival = arrival,
 		PlaceId = remoteId, Covered = false, Loaded = not arrival, Sent = false,
-		Origin = character:GetPivot() - retreat, Previous = player:GetAttribute("World") or "Hub", Focus = false,
+		Origin = origin, Previous = player:GetAttribute("World") or "Hub", Focus = false,
+		Recall = onDone ~= nil, OnDone = onDone,
 	}
 	pending[player] = trip
 	player:SetAttribute("PortalTravel", true)
@@ -196,7 +212,8 @@ function PortalService.travel(player: Player, id: string, gate: BasePart)
 	end
 	SyncService.fx(player, "PortalWarp", {
 		Token = trip.Token, World = id, Remote = remoteId ~= nil,
-		Target = if arrival then arrival.CFrame else nil, Expected = expected, Gate = gate.CFrame,
+		Target = if arrival then arrival.CFrame else nil, Expected = expected, Gate = gate,
+		Recall = trip.Recall,
 	})
 	if arrival then
 		task.spawn(function()
@@ -205,6 +222,22 @@ function PortalService.travel(player: Player, id: string, gate: BasePart)
 			commit(player, trip)
 		end)
 	end
+end
+
+-- Retorno à cidade (RecallService): mesma viagem, sem véu. Destino = marcador "RecallPoint" da praça
+-- (ou Arrival_Hub). onDone(true) quando o corpo já está na cidade; onDone(false) se a viagem falhar.
+function PortalService.recall(player: Player, onDone: (boolean) -> ()): boolean
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not character or not root or pending[player] then return false end
+	local hub = workspace.World:FindFirstChild("Hub")
+	local arrival = (hub and hub:FindFirstChild("RecallPoint", true) or arrivalFor("Hub")) :: BasePart?
+	local def = Config.Worlds.Hub
+	local remoteId = if not arrival and def then def.PlaceId else nil
+	if not arrival and (not remoteId or remoteId == game.PlaceId) then return false end
+	if remoteId and RunService:IsStudio() then return false end
+	begin(player, character, root, "Hub", arrival, remoteId, character:GetPivot(), nil, onDone)
+	return true
 end
 
 local function hook(model: Instance)

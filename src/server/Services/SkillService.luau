@@ -18,11 +18,12 @@ export type CastContext = {
 	CreatureId: string,
 	Record: any, -- registro da criatura no perfil
 	GrantShield: (seconds: number) -> (),
+	GrantTeam: (effect: string, seconds: number) -> (), -- efeito de equipe (Config/Classes, Side = "Team")
 	Rng: Random,
 	ForceCrit: boolean?, -- alvo marcado (Marca do Caçador): este poder sai crítico
 }
 
-export type CastResult = { Damage: number, Crit: boolean, Healed: number, Shield: number? }
+export type CastResult = { Damage: number, Crit: boolean, Healed: number, Shield: number?, Team: { string }? }
 
 type Effect = (ctx: CastContext, skill: SkillDef, result: CastResult) -> ()
 
@@ -55,6 +56,21 @@ local EFFECTS: { { Field: string, Apply: Effect } } = {
 			if skill.Shield then
 				ctx.GrantShield(skill.Shield)
 				result.Shield = skill.Shield
+			end
+		end,
+	},
+	{
+		-- Efeitos de equipe (Fortificar, Fortalecer, Acelerar, Espinhos, Inspirar): saem na soltura e valem
+		-- para o lado do Domador, não para um Runan; por isso continuam depois da troca.
+		Field = "Team",
+		Apply = function(ctx, skill, result)
+			for _, effect in Config.Classes.TeamOrder do
+				local seconds = (skill :: any)[effect]
+				if type(seconds) == "number" and seconds > 0 then
+					ctx.GrantTeam(effect, seconds)
+					result.Team = result.Team or {}
+					table.insert(result.Team :: { string }, effect)
+				end
 			end
 		end,
 	},

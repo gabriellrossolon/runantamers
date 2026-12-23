@@ -2,9 +2,9 @@
 -- Execução: o Runan derrotado se desfaz num FLUXO de essência que corre até o Domador que o venceu.
 -- Mesmo formato do DefeatFx: devolve um passo (now) -> terminou? (WorldFxController.flights).
 --   0,00–0,30 s: trava branco (impacto) e começa a flutuar.
---   0,30–1,60 s: três correntes de luz entrelaçadas saem do corpo em arco e entram no peito do Domador;
---                o corpo se desfaz de baixo para cima enquanto a corrente corre; um brilho cresce no Domador.
---   1,60–2,00 s: a cauda da corrente "solta" do chão e é sugada; anel de absorção no Domador.
+--   0,30–1,60 s: três correntes de luz entrelaçadas saem do corpo em arco e entram na LANTERNA do Domador
+--                (Lib/Lantern; sem lanterna, no peito); o corpo se desfaz de baixo para cima; cada gole pulsa a lanterna.
+--   1,60–2,00 s: a cauda da corrente "solta" do chão e é sugada; a lanterna dá um clarão (gulp) e anel no chão.
 -- onAbsorb(fração): chamado em pulsos enquanto a essência chega (soma 1); o HUD sobe ao vivo.
 -- Só visual; o servidor já deu a recompensa.
 
@@ -12,6 +12,7 @@ local Players = game:GetService("Players")
 
 local Juice = require(script.Parent.Juice)
 local Audio = require(script.Parent.Audio)
+local Lantern = require(script.Parent.Lantern)
 
 local WHITE = Color3.new(1, 1, 1)
 local ESSENCE = Color3.fromRGB(120, 245, 220)
@@ -19,9 +20,12 @@ local ESSENCE = Color3.fromRGB(120, 245, 220)
 local FLOW_START, FLOW_END, DONE = 0.3, 1.6, 2.0
 local TICKS = 14 -- pulsos do contador enquanto a essência chega
 
-local function rootOf(userId: number?): BasePart?
+local function characterOf(userId: number?): Model?
 	local player = userId and Players:GetPlayerByUserId(userId)
-	local character = player and player.Character
+	return player and player.Character
+end
+
+local function rootOf(character: Model?): BasePart?
 	return character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 end
 
@@ -42,7 +46,7 @@ local function attach(parent: BasePart): Attachment
 	return a
 end
 
-return function(model: Model, ground: Vector3, color: Color3, ownerUserId: number?, onAbsorb: ((number) -> ())?): (number) -> boolean
+return function(model: Model, ground: Vector3, color: Color3, ownerUserId: number?, onAbsorb: ((number) -> ())?, fall: number?): (number) -> boolean
 	local start = os.clock()
 	local pivot = model:GetPivot()
 	local _, size = model:GetBoundingBox()
@@ -66,7 +70,8 @@ return function(model: Model, ground: Vector3, color: Color3, ownerUserId: numbe
 	glow.Parent = model
 	local tint = color:Lerp(WHITE, 0.2)
 	local center = ground + Vector3.yAxis * height * 0.5
-	Juice.burst(center, WHITE, 14, "spark", 1.1)
+	local mine = ownerUserId == Players.LocalPlayer.UserId
+	Juice.burst(center, WHITE, if mine then 14 else 5, "spark", 1.1)
 	Audio.playAt("Hit", ground, { volume = 0.7, pitch = 0.62 })
 
 	-- Corrente: origem no corpo, ponta no peito do Domador (as duas seguem a cada passo).
@@ -85,6 +90,7 @@ return function(model: Model, ground: Vector3, color: Color3, ownerUserId: numbe
 		{ Curve = 6, Width = 0.55, Core = false, Phase = 4.2 },
 	}
 	for _, spec in specs do
+		if not mine and not spec.Core then continue end
 		local a0, a1 = attach(source), attach(tip)
 		local beam = Instance.new("Beam")
 		beam.Attachment0, beam.Attachment1 = a0, a1
@@ -136,7 +142,6 @@ return function(model: Model, ground: Vector3, color: Color3, ownerUserId: numbe
 	light.Parent = orb
 
 	local ticks, paid, done = 0, 0, false
-	local mine = ownerUserId == Players.LocalPlayer.UserId
 	local function pay(f: number)
 		if onAbsorb and f > 0 then
 			paid += f
@@ -154,15 +159,18 @@ return function(model: Model, ground: Vector3, color: Color3, ownerUserId: numbe
 	return function(now: number): boolean
 		if done then return true end
 		local t = now - start
-		local target = rootOf(ownerUserId)
-		local goal = if target then target.Position + Vector3.yAxis * 0.5 else center + Vector3.yAxis * 6
+		local owner = characterOf(ownerUserId)
+		local target = rootOf(owner)
+		local lantern = Lantern.anchor(owner)
+		local goal = if lantern then lantern.Position elseif target then target.Position + Vector3.yAxis * 0.5 else center + Vector3.yAxis * 6
 
 		-- Corpo: trava branco, volta para a cor do elemento, flutua, treme e se desfaz de baixo para cima.
 		local lift = math.clamp((t - 0.2) / 1.3, 0, 1)
 		local dissolve = math.clamp((t - FLOW_START) / (FLOW_END - FLOW_START - 0.1), 0, 1)
 		if model.Parent then
 			local shake = if t > 0.2 and t < FLOW_END then 0.06 + lift * 0.08 else 0
-			model:PivotTo(pivot + Vector3.new((math.random() - 0.5) * shake, lift * 0.8, (math.random() - 0.5) * shake))
+			local bank = (fall or 0)*math.sin(math.clamp(t/.58,0,1)*math.pi)
+			model:PivotTo(pivot*CFrame.Angles(-bank*.45,0,bank) + Vector3.new((math.random() - 0.5) * shake, lift * 0.8, (math.random() - 0.5) * shake))
 			if t > 0.2 then
 				local k = math.clamp((t - 0.2) / 0.4, 0, 1)
 				glow.FillColor = WHITE:Lerp(color, k)
@@ -198,7 +206,7 @@ return function(model: Model, ground: Vector3, color: Color3, ownerUserId: numbe
 		wisps.Rate = if t > FLOW_START and t < FLOW_END then 45 else 0
 		-- Brilho no peito cresce enquanto absorve e estoura no fim.
 		local absorb = math.clamp((t - FLOW_START - 0.3) / (FLOW_END - FLOW_START), 0, 1)
-		orb.Size = Vector3.one * (0.4 + 1.1 * absorb * (1 - tail * 0.8))
+		orb.Size = Vector3.one * (if lantern then 0.3 + 0.6 * absorb else 0.4 + 1.1 * absorb) * (1 - tail * 0.8)
 		light.Brightness = 3 * absorb * (1 - tail)
 
 		-- Contador ao vivo: pulsos enquanto a essência chega.
@@ -206,6 +214,7 @@ return function(model: Model, ground: Vector3, color: Color3, ownerUserId: numbe
 		while ticks < due do
 			ticks += 1
 			pay(1 / TICKS)
+			Lantern.sip(owner, 0.22)
 			if mine then
 				Audio.play("UiHover", { pitch = 1 + ticks * 0.05, volume = 0.4 })
 			end
@@ -215,10 +224,14 @@ return function(model: Model, ground: Vector3, color: Color3, ownerUserId: numbe
 		if t >= DONE then
 			if target then
 				local feet = target.Position - Vector3.yAxis * 2.8
-				Juice.shockwave(feet + Vector3.yAxis * 0.2, ESSENCE, 9)
-				Juice.column(feet, 4, ESSENCE, 1.6)
-				Juice.burst(target.Position, ESSENCE, 18, "star", 0.9)
-				Audio.playAt("Sparkle", target.Position, { volume = 0.7, pitch = 1.15 })
+				Juice.shockwave(feet + Vector3.yAxis * 0.2, ESSENCE, if lantern then 6 else 9)
+				if lantern then
+					Lantern.gulp(owner)
+				else
+					Juice.column(feet, 4, ESSENCE, 1.6)
+					Juice.burst(target.Position, ESSENCE, 18, "star", 0.9)
+				end
+				Audio.playAt("Sparkle", goal, { volume = 0.7, pitch = 1.15 })
 			end
 			finish()
 			return true

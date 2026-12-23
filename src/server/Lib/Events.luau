@@ -17,6 +17,8 @@ return {
 	BattleStarted = Signal.new() :: Signal.Signal<Player, string, string>,
 	-- (player, spawnId, reason)  reason: Lost | Leash | Fled | Switched | Silent (Silent = derrotar/domar, sem aviso)
 	BattleEnded = Signal.new() :: Signal.Signal<Player, string, string>,
+	-- (player, spawnId, result)  result: Success | Fail | Leash | Timeout | Cancelled | NoFood | InventoryFull
+	CaptureEnded = Signal.new() :: Signal.Signal<Player, string, string>,
 	-- (player, newGold, delta)
 	GoldChanged = Signal.new() :: Signal.Signal<Player, number, number>,
 	-- (player, creatureId) / (player, creatureId)

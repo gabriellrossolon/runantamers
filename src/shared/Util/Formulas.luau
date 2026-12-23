@@ -32,17 +32,19 @@ function Formulas.hitsNeeded(resistance: number, power: number): number
 	return math.max(1, math.ceil(resistance / math.max(power, 1)))
 end
 
--- Força da criatura (base do dano). Raridade × bioma × variante × tamanho × nível.
+-- Força da criatura (base do dano). Raridade × bioma × tamanho × nível × estrelas.
+-- Variante elemental luta na raridade dela (ex.: Mossy Abissal = Raro); antes multiplicava a força por
+-- até 5× (Variants.TierMultiplier, que agora só vale para Gold e venda). 21/12/2026.
 function Formulas.creatureStrength(rec: CreatureRecord): number
 	local sp = Species.ById[rec.Species]
 	if not sp then
 		return 0
 	end
-	local rarity = Rarities[sp.Rarity]
+	local rarity = Rarities[Formulas.rarityOf(rec)] or Rarities[sp.Rarity]
 	local biome = Biomes[sp.Biome]
 	local biomeMult = if biome then biome.Power else 1
 	local size = Variants.SizeById[rec.Size]
-	return rarity.BaseStrength * biomeMult * Variants.multiplier(rec.Species, rec.Element) * (if size then size.Multiplier else 1)
+	return rarity.BaseStrength * biomeMult * (if size then size.Multiplier else 1)
 		* Config.Levels.strengthMult(rec.Level) * Config.Stars.mult(rec.Stars)
 end
 
@@ -151,7 +153,7 @@ function Formulas.creatureMaxHp(rec: CreatureRecord): number
 	end
 	local biome = Biomes[sp.Biome]
 	local size = Variants.SizeById[rec.Size]
-	local base = Config.Combat.CreatureHpByRarity[sp.Rarity] or 100
+	local base = Config.Combat.CreatureHpByRarity[Formulas.rarityOf(rec)] or Config.Combat.CreatureHpByRarity[sp.Rarity] or 100
 	return math.floor(base * (if biome then biome.Power else 1) * (if size then size.Multiplier else 1) * Config.Levels.hpMult(rec.Level) * Config.Stars.mult(rec.Stars)
 		* Formulas.attrMult(rec, "Hp"))
 end

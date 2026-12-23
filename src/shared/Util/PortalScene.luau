@@ -8,7 +8,7 @@ function Scene.scan(position: Vector3): ({ [string]: number }, { Instance })
 	local nearby: { Instance } = {}
 	local world = workspace:FindFirstChild("World")
 	if not world then return counts, nearby end
-	for _, name in { "Camp", "Hub", "Meadow", "Biomes" } do
+	for _, name in { "Camp", "Hub", "Meadow", "Biomes", "Wildlands" } do
 		local area = world:FindFirstChild(name)
 		if not area then continue end
 		for _, part in area:GetDescendants() do

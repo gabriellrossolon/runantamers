@@ -162,35 +162,55 @@ table.insert(cases, {
 })
 
 table.insert(cases, {
-	Name = "DataService: perfil novo começa com o ovo inicial; EggService sorteia pelo peso de raridade",
+	Name = "Ovos: perfil novo, chances efetivas somam 100, sorteio segue as chances, pools e migração",
 	Run = function()
 		local DataService = require(script.Parent.Parent.Services.DataService) :: any
-		local EggService = require(script.Parent.Parent.Services.EggService) :: any
+		local Eggs = Config.Eggs
 		local fresh = DataService.migrate({ Version = 3, Creatures = {}, Equipped = {} })
 		expect(fresh.Starter == "Gift", "sem criaturas, o ovo fica com o Ancião (tutorial)")
-		local random = Random.new(7)
+		expect(fresh.Eggs and fresh.Eggs.Unlocked == 1 and next(fresh.Eggs.Bag) == nil, "perfil novo: 1 incubadora e bolsa vazia")
+		-- v12 -> v13: o ovo do Ancião que estava na bolsa antiga vira um Ovo do Domador na bolsa nova.
+		local old = DataService.migrate({ Version = 12, Starter = "Egg", Creatures = {}, Equipped = {} })
+		expect(old.Eggs.Bag.Starter == 1, "Starter=Egg migra para Bag.Starter")
+		for _, def in Eggs.List do
+			local odds = Eggs.odds(def.Id)
+			local sum = 0
+			for tier, pct in odds do
+				sum += pct
+				expect(pct > 0 and Config.Rarities[tier] ~= nil, `{def.Id}: raridade {tier}`)
+			end
+			expect(math.abs(sum - 100) < 0.001, `{def.Id}: chances somam {sum}`)
+			for _, e in Eggs.pool(def.Id) do
+				expect(not Eggs.Exclude[e.Species], `{def.Id}: {e.Species} não pode sair de ovo`)
+				if def.Element then
+					expect(Formulas.elementOf({ Species = e.Species, Element = e.Element }) == def.Element, `{def.Id}: {e.Species} fora do elemento`)
+				end
+			end
+		end
+		-- Sorteio do Ovo da Floresta segue as chances efetivas (±2,5 pontos em 6000 tiros).
+		local random = Random.new(11)
 		local counts: { [string]: number } = {}
-		for _ = 1, 4000 do
-			local species = EggService.roll(nil, random)
-			local def = Config.Species.ById[species]
-			expect(def ~= nil, `espécie inválida: {species}`)
-			counts[def.Rarity] = (counts[def.Rarity] or 0) + 1
+		local N = 6000
+		for _ = 1, N do
+			local species, element, size = Eggs.roll("Forest", random)
+			expect(Config.Species.ById[species] ~= nil and Config.Variants.SizeById[size] ~= nil, "resultado inválido")
+			expect(element == nil or Config.Variants.find(species, element) ~= nil, "variante inválida")
+			local tier = Config.Species.ById[species].Rarity
+			counts[tier] = (counts[tier] or 0) + 1
 		end
-		-- O peso é por espécie (pela raridade dela): a fatia esperada de cada raridade soma as espécies do ovo.
-		local weights = Config.Eggs.Starter.RarityWeights
-		local expected: { [string]: number } = {}
-		local total = 0
-		for _, species in Config.Eggs.Starter.Pool do
-			local rarity = Config.Species.ById[species].Rarity
-			local w = weights[rarity] or 0
-			expected[rarity] = (expected[rarity] or 0) + w
-			total += w
+		for tier, pct in Eggs.odds("Forest") do
+			local share = (counts[tier] or 0) / N * 100
+			expect(math.abs(share - pct) < 2.5, `Floresta {tier}: {share}% longe de {pct}%`)
 		end
-		for rarity, w in expected do
-			local share = (counts[rarity] or 0) / 4000
-			expect(math.abs(share - w / total) < 0.03, `{rarity}: {share} longe de {w / total}`)
+		-- Ovo do Domador: sempre tamanho Normal, sem variante, só da lista fechada.
+		for _ = 1, 300 do
+			local species, element, size = Eggs.roll("Starter", random)
+			expect(table.find(Eggs.Types.Starter.Pool :: { string }, species) and element == nil and size == "Normal", "Ovo do Domador fora da regra")
 		end
-		expect(counts.Secret == nil, "Secreta não sai do ovo inicial")
+		-- Perfil sujo: tipo inexistente sai, bolsa respeita o teto, incubadora trancada esvazia.
+		local dirty = Eggs.restore({ Bag = { Forest = 99, Nope = 3 }, Unlocked = 1, Slots = { ["2"] = { Type = "Forest", Ends = 1 }, ["1"] = { Type = "Nope", Ends = 1 } } })
+		expect(dirty.Bag.Forest == Eggs.BagMax and dirty.Bag.Nope == nil, "bolsa limpa e com teto")
+		expect(next(dirty.Slots) == nil, "incubadora trancada ou tipo inválido esvazia")
 	end,
 })
 
@@ -199,7 +219,7 @@ table.insert(cases, {
 	Run = function()
 		local boss = Config.Runebark
 		expect(Config.Food.ById[boss.Fruit].Quality == 4, "fruta do miniboss")
-		expect(boss.Phase > Config.Combat.StunThreshold, "fúria antes do atordoamento")
+		expect(boss.Phase > Config.Combat.stunThreshold("Secret") and boss.Phase > Config.Combat.stunThreshold("Common"), "fúria antes do atordoamento")
 		expect(Config.ForestZones.habitat(Config.ForestZones.Arena) == nil, "arena reservada")
 		local seen = {}
 		for turn=1,4 do
@@ -303,16 +323,19 @@ table.insert(cases, {
 		local perTier: { [string]: { [number]: number } } = {}
 		for _, node in T.Nodes do
 			expect(T.BranchById[node.Branch] ~= nil, `{node.Id}: ramo desconhecido`)
-			expect(T.Stats[node.Stat] ~= nil, `{node.Id}: atributo sem formato em Stats`)
+			-- Passivas (caminhos elementais) não têm número: não precisam de formato em Stats.
+			expect(node.Kind == "Passive" or T.Stats[node.Stat] ~= nil, `{node.Id}: atributo sem formato em Stats`)
 			expect(Config.UiArt.Icons[node.Icon] ~= nil, `{node.Id}: ícone ausente`)
 			expect(node.Stat:sub(1, 4) ~= "Team", `{node.Id}: talento deve beneficiar o Domador`)
-			expect(T.TierPoints[node.Tier] ~= nil, `{node.Id}: fileira inválida`)
+			expect(node.Tier >= 1 and node.Tier <= T.tiers(node.Branch), `{node.Id}: fileira inválida`)
+			expect(node.Kind ~= "Passive" or T.Passives[node.Id] ~= nil, `{node.Id}: passiva sem números em Passives`)
 			expect(node.Max >= 1 and node.Per > 0 and node.Col >= 1 and node.Col <= 3, `{node.Id}: números inválidos`)
 			perTier[node.Branch] = perTier[node.Branch] or {}
 			perTier[node.Branch][node.Tier] = (perTier[node.Branch][node.Tier] or 0) + node.Max
 		end
 		for branch, tiers in perTier do
-			for t, need in T.TierPoints do
+			for t = 1, T.tiers(branch) do
+				local need = T.tierNeed(branch, t)
 				if tiers[t] then
 					local below = 0
 					for k = 1, t - 1 do
@@ -328,7 +351,7 @@ table.insert(cases, {
 		expect(T.blocker({ Vigor = 2 }, "Remedy") == nil, "2 pontos no ramo abrem a fileira 2")
 		expect(T.blocker({ Vigor = 2 }, "Vault") == "Locked", "outro ramo continua fechado")
 		expect(T.blocker({ Stride = 3, Vault = 2 }, "Tempo") == nil, "5 pontos liberam o topo")
-		expect(math.abs(T.bonus({ Vigor = 2 }, "TamerHp") - 0.2) < 1e-6, "bônus = Per × posto")
+		expect(math.abs(T.bonus({ Vigor = 2 }, "TamerHp") - 2 * T.ById.Vigor.Per) < 1e-6, "bônus = Per × posto")
 		expect(T.spent({ Vigor = 2, Stride = 1 }, "Tamer") == 2 and T.spent({ Vigor = 2, Stride = 1 }) == 3, "pontos gastos por ramo")
 		for lvl = 1, L.Tamer.Max - 1 do
 			expect(L.tamerXpToNext(lvl + 1) > L.tamerXpToNext(lvl), `curva do Domador não cresce no {lvl}`)
@@ -337,13 +360,20 @@ table.insert(cases, {
 		expect(lvl == 2 and xp == 5 and ups == 1, "addTamerXp sobe um nível")
 		expect(L.tamerPoints(1) == 0 and L.tamerPoints(L.Tamer.Max) == (L.Tamer.Max - 1) * L.Tamer.PointsPerLevel, "pontos por nível")
 		local DataService = require(script.Parent.Parent.Services.DataService) :: any
-		local data = DataService.migrate({ Version = 6, Gold = 0, Creatures = {}, Equipped = {}, Bestiary = {},
+		local V = Config.Data.SchemaVersion
+		local data = DataService.migrate({ Version = V, Gold = 0, Creatures = {}, Equipped = {}, Bestiary = {},
 			Tamer = { Level = 2, Xp = 3 }, Talents = { Vigor = 3, Fake = 2 } })
 		expect(data.Tamer.Level == 2 and next(data.Talents) == nil, "gastou mais do que tem: a árvore volta zerada")
-		data = DataService.migrate({ Version = 6, Gold = 0, Creatures = {}, Equipped = {}, Bestiary = {},
+		data = DataService.migrate({ Version = V, Gold = 0, Creatures = {}, Equipped = {}, Bestiary = {},
 			Tamer = { Level = 4, Xp = 3 }, Talents = { Vigor = 9, Fake = 2 } })
 		expect(data.Talents.Vigor == 3 and data.Talents.Fake == nil, "posto limitado e nó desconhecido sai")
-		data = DataService.migrate({ Version = 7, Gold = 0, Creatures = {}, Equipped = {}, Bestiary = {},
+		data = DataService.migrate({ Version = 11, Gold = 0, Creatures = {}, Equipped = {}, Bestiary = {},
+			Tamer = { Level = 10, Xp = 3 }, Talents = { Vigor = 2, Sharp = 3 } })
+		expect(next(data.Talents) == nil, "v12: árvore refeita, todos os pontos voltam")
+		expect(T.blocker({ IgneousAffinity = 2 }, "Combustion") == nil and T.blocker({ IgneousAffinity = 2 }, "EmberHeart") == "Locked",
+			"caminho elemental: 2 na afinidade abre a 1ª passiva; a 2ª pede 3")
+		expect(T.has({ Combustion = 1 }, "Combustion") and not T.has({}, "Combustion"), "passiva")
+		data = DataService.migrate({ Version = V, Gold = 0, Creatures = {}, Equipped = {}, Bestiary = {},
 			Tamer = { Level = 10, Xp = 3 }, Talents = { Vigor = 2, Claws = 3, Study = 2, Stone = 1, Hide = 1 } })
 		expect(data.Talents.Vigor == 2 and T.spent(data.Talents) == 2, "remove talentos antigos e postos sem pré-requisito")
 		expect(L.tamerPoints(data.Tamer.Level) - T.spent(data.Talents) == 7 and data.Tamer.Xp == 3, "devolve pontos sem perder XP")
@@ -366,6 +396,60 @@ table.insert(cases, {
 		old.Grimoire = book
 		local saved = Data.migrate(old).Grimoire
 		expect(saved.Slots[1] == "Bloom" and saved.Slots[2] == "Comet", "troca e restauração")
+		-- Estrelas das magias (21/12/2026).
+		local starred = spells.restore({ Known = { Comet = true }, Slots = {"Comet",""}, Shards = { Comet = 40, Torrent = 9 }, Stars = { Comet = 3, Torrent = 4, Pulse = 9 } })
+		expect(spells.starsOf(starred, "Comet") == 3 and spells.starsOf(starred, "Torrent") == 1, "estrela só em magia aprendida")
+		expect(spells.starsOf(starred, "Pulse") == spells.Stars.Max, "estrela limitada ao máximo")
+		expect(starred.Shards.Comet == 40 and starred.Shards.Torrent == spells.Shards.Need.Torrent, "fragmentos: aprendida guarda; não aprendida limita")
+		expect(spells.nextCost(spells.Stars.Max) == nil and spells.nextCost(1) ~= nil, "custo da próxima estrela")
+		expect(spells.starMult(5, "Comet") > spells.starMult(5, "Bloom"), "suporte sobe menos por estrela")
+	end,
+})
+
+table.insert(cases, {
+	Name = "Estilos de combate: ritmo não muda o DPS; sequência do híbrido; distância do tiro",
+	Run = function()
+		local S = Config.CombatStyles
+		-- O CombatService multiplica o intervalo e o dano de cada golpe pelo mesmo ritmo (DPS igual).
+		for _, sp in Config.Species.List do
+			local r = S.rhythm(sp.Id)
+			expect(r >= 0.5 and r <= 2, `{sp.Id}: ritmo fora do razoável ({r})`)
+		end
+		expect(S.rhythm("Bark") > 1 and S.rhythm("Sylvar") < 1, "Guardião lento, Duelista rápido")
+		expect(S.styleOf("Shroom", 1) == "Ranged" and S.styleOf("Shroom", 2) == "Melee", "Shroom: tiro no Filhote, bote depois")
+		expect(S.kindAt("Grumble", 2, 1) == "Melee" and S.kindAt("Grumble", 2, 3) == "Shot" and S.kindAt("Grumble", 2, 4) == "Melee",
+			"híbrido: 2 botes e 1 tiro, repetindo")
+		expect(S.kindAt("Bark", 3, 7) == "Melee" and S.kindAt("Eclipse", 1, 5) == "Shot", "corpo a corpo só bote; à distância só tiro")
+		expect(S.range("Chime", 1) > S.range("Bark", 1), "à distância fica mais longe")
+		expect(S.styleOf("Desconhecido", 9) == "Melee", "espécie sem tabela cai no corpo a corpo")
+	end,
+})
+
+table.insert(cases, {
+	Name = "Classes: toda espécie tem classe, efeito igual não soma e o poder entrega os efeitos de equipe",
+	Run = function()
+		local C = Config.Classes
+		for _, sp in Config.Species.List do
+			expect(C.of(sp.Id) ~= nil, `{sp.Id} sem classe`)
+		end
+		for _, class in C.List do
+			local any = false
+			for _, id in C.BySpecies do any = any or id == class.Id end
+			expect(any, `classe {class.Id} sem espécie`)
+		end
+		-- Renovar não soma: 6 s agora e mais 6 s daqui a 2 s = acaba em 8 s, não em 12.
+		local fim = C.renew(0, 100, 6)
+		expect(fim == 106, "primeira aplicação")
+		expect(C.renew(fim, 102, 6) == 108, "renova pelo mais longo, sem somar")
+		expect(C.renew(fim, 102, 1) == 106, "aplicação mais curta não encurta")
+		expect(C.renew(0, 0, 99) == C.MaxDuration, "teto")
+		-- Estratégia de equipe do SkillService: o kit do Bark fortifica (e não depende de dano).
+		local SkillService = require(script.Parent.Parent.Services.SkillService) :: any
+		local granted = {}
+		local result = SkillService.cast({ Player = nil, CreatureId = "x", Record = { Species = "Bark", Size = "Normal" },
+			GrantShield = function() end, GrantTeam = function(effect, s) granted[effect] = s end, Rng = Random.new(1) },
+			{ Id = "T", Slot = 2, Kind = "Shield", Damage = 0, Cooldown = 1, Fortify = 6, Empower = 4 })
+		expect(granted.Fortify == 6 and granted.Empower == 4 and result.Team and #result.Team == 2, "efeitos de equipe entregues")
 	end,
 })
 

@@ -13,6 +13,62 @@
 ## Pendências do dono
 - [x] 6 espécies confirmadas: Mossy, Shroom, Bark, Grumble, Sylvar e Void.
 - [ ] Matriz de vantagens e fraquezas dos 7 elementos (definir depois, segundo o GDD).
+- [ ] **Balanceamento de 21/12/2026 aguardando teste do dono** (detalhes em `docs/BALANCEAMENTO.md`, "Decisões e metas"): Lendário = 2,25× o Comum na mesma estrela; dano do Domador fixo; Orvalho só 1★ e sem Colosso; letreiro de zona com nível e perigo; nível do selvagem colorido pelo perigo. Pendente: jeito de evoluir o dano do Domador → feito: **magias com estrelas** (fragmentos + essência na Lyra) e **árvore nova** com aba Elementos (afinidades + 8 passivas). Pontos de todos foram devolvidos (save v12). Aguardando teste do dono.
+- [ ] **A1 Classes e sinergias (22/12/2026), aguardando teste do dono** (`docs/CLASSES.md`):
+  - 5 classes com brasão (Estábulo, Bestiário, revelação, cartão da luta);
+  - 8 efeitos com ícones (atlas `icons_6`), faixa de efeitos do time em cima do time e selos na placa do selvagem;
+  - kits ajustados, Chime ganhou Acorde Harmônico.
+  - Testado no boneco: Fortificar/Provocar (Bark), Acelerar/Inspirar na troca (Chime), Atordoar (Grumble). SelfTest 15/15.
+  - Falta o dono testar: luta contra selvagem de verdade, Espinhos (Bloomback), celular.
+- [ ] **A2 Estilos de combate (22/12/2026), aguardando teste do dono** (`docs/ESTILOS.md`):
+  - corpo a corpo, à distância e híbrido, por espécie e por fase;
+  - ritmo lento/normal/rápido com DPS igual;
+  - FSM única (`Lib/FighterBrain`) e tiro do básico (`Lib/ShotFx`).
+  - Testado no boneco: Chime (tiro), Grumble Adulto (bote, bote, tiro) e Bark (bote); o DPS do Bark é o mesmo de antes. SelfTest 16/16.
+  - Falta o dono testar: selvagem de verdade, as outras espécies e fases, celular.
+- [ ] **A3 Despertar Rúnico (22/12/2026), parte crua pronta, aguardando teste do dono** (`docs/DESPERTAR.md`):
+  - Energia Rúnica por Runan: carrega só em campo, a troca guarda, o desmaio perde, o fim da luta zera;
+  - 13 Despertares, um por espécie, na tecla T / ↓ do controle;
+  - botão com medidor em cima dos poderes e anel dourado no retrato de cada carta.
+  - Testado no boneco: Grumble encheu em ~21 s com poderes, T soltou Terremoto (3 acertos) e zerou; trocar para o Chime guardou os 19,5 do Grumble; o banco não carregou; Grande Concerto pronto. SelfTest 16/16, ConfigCheck ok.
+  - Não testado: carga por dano recebido e perda no desmaio (o boneco não bate), selvagem de verdade, celular.
+- [ ] **A5 Animações, VFX, SFX e feedback dos Runans (22/12/2026), aguardando teste do dono** (`docs/PROMPT_GPT_A5.md`).
+  - Cliente com cinco perfis por anatomia e kits por elemento, entrega e intensidade. Básicos, poderes, entradas, aura, faixa do Despertar e reações integrados.
+  - Studio com SelfTest 16/16. Amostragem das 39 combinações (35 rigs), inspeção da galeria e prévias locais dos efeitos em `prints-combate/A5/`. As prévias usam os módulos do cliente com eventos simulados.
+  - No boneco, testados Q/R/F, trocas entre Grumble, Chime e Bark, aura na volta do Chime e consumo no T. Uma luta a 60 FPS em 120 quadros.
+  - Validar sincronia sob latência, cancelamentos, desmaio contra selvagem, legibilidade no celular e 60 FPS com três lutas próximas. [Capturas e checklist](../prints-combate/A5/README.md).
+- [ ] **HUD dos poderes do Runan refeita (22/12/2026), aguardando teste do dono:**
+  - os medalhões do Lote 9 viraram o próprio botão, sem caixa nem título;
+  - Q R F em fileira e o Despertar (T) maior na ponta direita;
+  - tecla num selo embaixo, nome pequeno abaixo (some no celular);
+  - recarga em relógio (`UI/Radial.luau`) com o número no meio;
+  - Despertar: anel de energia em volta, % pequena em cima, fagulhas na ponta e ícone apagado até encher.
+- [ ] **Repertório de poderes (22/12/2026), aguardando teste do dono** (`docs/PODERES.md` §4):
+  - 27 poderes compartilhados (Q/R/F), e cada espécie escolhe 3; repetir é permitido;
+  - nome igual em todo bicho, e a cara do tiro vem da espécie (`CombatStyles.Shot`);
+  - buff/debuff só onde faz sentido (R e alguns F), o resto é dano puro;
+  - o visual lê os dados do poder (Drain, Ramp, Root, Mark, Poison, Spread, Thorns, Heal), sem `if Skill == "..."`.
+  - Corrigido: Bloomback/Runebark (Guardiões corpo a corpo) tinham Q de tiro; Sylvar (Duelista corpo a corpo) era todo à distância; Grumble e Loom tinham dois poderes de prender quase iguais (agora os dois usam a Prisão).
+  - Testado no boneco: Leque/Prisão/Chuva (Grumble), Rajada/Acorde/Sinfonia (Chime), Investida/Casca Grossa/Fúria (Bark). SelfTest 16/16, ConfigCheck ok (inclui o slot de cada poder).
+  - Ícones: os 40 (repertório + Despertares) estão no jogo desde 22/12/2026 (`docs/UI_ARTE.md`, Lote 9).
+  - Falta o dono testar as outras espécies.
+- [ ] **Atraso do ataque básico corrigido (22/12/2026), aguardando teste:** o cliente animava o bote num período fixo (1,35 s) e o servidor batia no período real (SPD, Acelerar, magia). A mordida e o dano escorregavam até 1–2 s. Agora o servidor publica época + período (`StrikeEpoch`/`StrikeEpochPeriod`, no boneco `DummyStrike`/`DummyStrikePeriod`) a cada bote. Medido: o contato cai a menos de 0,1 s do dano.
+- [ ] **Rework dos Ovos (22/12/2026), aguardando teste do dono** (regras no `docs/MVP.md` §15; números em `Config/Eggs`, PROVISÓRIO):
+  - Modelos do Meshy (10 ovos, incubadora, ninho) reduzidos e instalados (`tools/install_eggs.luau`, `Assets.Eggs`, `Assets.Props`). Prompts em `docs/prompts/MESHY_OVOS.md`.
+  - **Incubatório Rúnico** novo atrás do arco do Jardim dos Ovos (`World.Hub.EggSanctum`, `tools/build_egg_garden.luau`): piso em camadas, 4 incubadoras em pedestais (tag `Incubator`, `Slot`, `SeatY`), placas I–IV, cristais flutuando, muro e lampiões. O altar antigo foi para `ServerStorage.HubBackup_EggSanctum`.
+  - Servidor: `EggService` (bolsa, incubar, chocar, liberar incubadora, comprar, drops de chefe e selvagem), `NestService` (3 ninhos pessoais por vez na Floresta, 20 min de volta), save v13 com migração do ovo inicial.
+  - Cliente: placa de cada incubadora (trancada / livre / contagem / PRONTO!), ovo no berço, segurar E para chocar com carga; cena com câmera, luz da raridade e Runan nascendo na frente da incubadora; curta com Pular; Bolsa de Ovos (clique no HUD), tela Chances, aba Ovos na loja da Mel, ninhos com coluna de faíscas, avisos de "pronto".
+  - Testado no Play: incubar, cena completa e curta + Pular, ninho → bolsa, bolsa, Chances, loja, tutorial inteiro do ovo inicial (Ancião → Incubadora I → 10 s → Mossy). Console limpo, SelfTest 16/16. Perfil de teste resetado no fim.
+  - Dev: `Commands.devGrant({ Eggs = { Forest = 2 }, EggsReady = true, Incubators = 4, Nests = true })`.
+  - **Decisões pendentes do dono:** chances, tempos e preços de cada ovo; níveis/custos das incubadoras II–IV (5/1.000, 12/4.000, 20/12.000); chance de drop do chefe (30%) e dos selvagens; quantos ninhos e o tempo de volta.
+- [ ] **A6 Poderes dos selvagens (22/12/2026), aguardando teste do dono** (`docs/INIMIGOS.md`, números em `Config/WildTricks`, PROVISÓRIO):
+  - o selvagem usa os poderes do kit da espécie (Q/R/F), sorteados, com recarga × 2,5 e um a cada 8–13 s; versão selvagem com mesmo nome e ícone;
+  - só efeitos que fazem sentido num selvagem: sem Provocar, Inspirar ou mudar de alvo (revisão do dono);
+  - aviso com medalhão do poder (1,1 s; F 1,5 s), nunca junto com o golpe avisado;
+  - respostas: prender/atordoar/congelar no aviso cancela; trocar no aviso escapa; trocar depois limpa; escudo bloqueia;
+  - fora: Orvalho (começo seguro e tutorial), chefe e boneco.
+  - Verificado: sintaxe de todos os arquivos (luau-compile). **Não testado no Play** (o Studio estava num Play aberto; falta parar, sincronizar o Rojo e lutar contra selvagem de verdade).
+- [ ] Tutorial do time cheio começa sozinho (sem o convite "Me mostre / Agora não"), pedido do dono em 22/12/2026. Aguardando teste.
 - [x] **Void** Amethyst Moon Guardian integrado. Asset 102580872095498 com lua, mangas e cauda animadas em `CreaturePose`.
 - [x] **Bloomback** (Meshy) instalado em 20/12/2026: asset 107555406614463 (`assets/creatures/rigged/Bloomback.glb`), em `Assets.RiggedCreatures.Bloomback`, Body 3,27 × 3 × 3,66, ossos Crown/Quills/patas. Antes o glb nunca tinha subido e o jogo usava o boneco procedural.
 - [x] Nome confirmado: **Runan Tamers** (dono, 19/12/2026; antes Catch & Evolve!). Textos do jogo e docs trocados. Falta o nome do place/experiência no Roblox (só com autorização do dono) e o `default.project.json`.
@@ -195,6 +251,7 @@ O código foi adequado ao `ARCHITECTURE.md` sem mudar a jogabilidade. O mapa de 
    - Variantes elementais: item 15. Dois elementos ficam para depois do MVP.
 13. **Boneco de treino — feito em 19/12/2026, aguardando o dono testar** (pedido do dono, ferramenta fora do MVP.md).
    - Fica numa arena própria na clareira a sudeste da praça, centro (138, −2905) (`World.Hub.TrainingYard`, montado no Studio; o boneco em si é gerado por `Lib/DummyFactory`). A arena foi aberta em 19/12/2026 a pedido do dono ("um lugar mais aberto, uma área só pra isso"): piso de areia com 40 studs de diâmetro, alvo no centro, cerca em anel com portal e postes de luz, feno, placa e as arquibancadas no fundo. Chega-se por um caminho de pedra que sai do calçamento da Mercadora (`TrainingGrounds.ArenaPath`).
+   - **Arena refeita em 22/12/2026** (pedido do dono: "feia, simples, pequena, alturas sem sentido"): centro (136, −2912), areia de 63 de diâmetro com borda de pedra e runas no chão, cerca de 5,8 de altura, portão de 15 de altura (vão de 11,7; personagem tem 6,6) com placa, estandartes e lanternas, 6 postes de luz, bandeirolas, 2 pilares rúnicos, arquibancada com toldo, alvos, rack de armas, barris, caixotes e fardos. Montada por `tools/build_training_yard.luau` (reexecutável; peças reaproveitadas em `ServerStorage.Props`). Espantalho novo do Meshy (low poly facetado, asset 81464976965084) em `ServerStorage.Props.TrainingDummy`, usado por `DummyFactory` (o boneco de peças fica como reserva).
    - Um boneco só no mapa, mas cada jogador luta com a sua cópia (`Dummy_<UserId>`): vida e elemento próprios. Os outros veem os golpes, mas os números e o medidor são só seus.
    - Configurar (E) abre a escolha do elemento: os 7 ou "sem elemento". Cada carta mostra quem vence aquele elemento, e embaixo aparece o seu time com ▲ vantagem, ▼ desvantagem ou = neutro.
    - Em luta, ele não revida, não foge, não cai e não dá recompensa. Mostra o medidor: DPS, últimos 5 s, total, tempo, golpes, maior golpe, recorde e dano por fonte (golpe básico, cada poder, entrada, Faísca, veneno). Botões: Elemento, Zerar e Encerrar.
@@ -246,8 +303,13 @@ O código foi adequado ao `ARCHITECTURE.md` sem mudar a jogabilidade. O mapa de 
      - O que muda: **modelo e tamanho**, com cena de evolução marcante. Atributos, habilidades e nome continuam iguais por enquanto.
      - O sistema fica pronto, mas **aguardando os modelos** de cada estágio que o dono vai subir: espécie sem modelo do próximo estágio não evolui (guarda o progresso e evolui quando o modelo chegar).
      - **Evolução FEITA (20/12/2026), aguardando teste do dono:** `Config/Evolution` (níveis 15/30, tamanho ×1,12/×1,25 PROVISÓRIO), save v11 (`Stage`), `TeamService.evolve` (ao subir de nível e ao entrar no jogo, se o modelo chegou), `EvolutionController` (cutscene sempre, pulável: câmera, tarjas, silhueta piscando entre as formas, clarão, faixa "EVOLUIU!"; espera a luta acabar; os outros veem brilho no mundo).
-     - **Modelos instalados:** `Mossy_Jovem` (20/12/2026, asset 120291169707225) e `Mossy_Adulto` (20/12/2026, Leafwarden, asset 90171126827858, 5,2 de altura; ossos Crown/patas/Tail = copa); rig em `tools/rig_creatures.py`. Falta: Shroom_Jovem/Adulto, depois Bark, Grumble, Bloomback, Sylvar.
-     - Fluxo de um modelo novo: `python tools/meshy_decimate.py <meshy.glb> assets/creatures/roblox/<Nome>.glb 6000` → pivôs/pesos em `tools/rig_creatures.py` → `python tools/rig_creatures.py <Nome>` → upload do `assets/creatures/rigged/<Nome>.glb` → no Studio, clonar o rig da espécie base, `ApplyMesh`, ossos escalados, SurfaceAppearance com a textura.
+     - **Lote de modelos do dono (21/12/2026): INSTALADOS** (upload + `tools/install_creatures.luau`, place salvo v53), aguardando teste do dono. Ids no próprio instalador; alturas PROVISÓRIAS lá. 27 modelos em `assets/creatures/rigged/`: Bark/Mossy/Grumble/Shroom/Void `_Jovem` e `_Adulto`, `Sylvar_Jovem`, **Thorg** (novo modelo do chefe; instala como `Runebark`, Id da espécie não muda) e as 5 linhas novas completas: **Chime** (Arcano), **Dewy** (Abissal), **Eclipse** (Astral), **Loom** (Arcano), **Wick** (Ígneo), cada uma com Filhote/Jovem/Adulto. Os `Mossy_Jovem`/`Mossy_Adulto` antigos (assets 120291169707225 / 90171126827858) são substituídos e vão para `ServerStorage.CreatureBackup`.
+     - **Revisão de ossos (21/12/2026, dono viu peças mexendo juntas):** 15 modelos refeitos e reinstalados (ids novos no instalador). Feitos: Mossy Jovem/Adulto (chifres iam com a árvore das costas), Grumble Jovem/Adulto, Shroom Adulto, Void Adulto, Eclipse (3 formas), Chime Jovem, Loom Adulto, Bark Adulto (garra soldada na raiz: `cut=` apaga os triângulos-ponte), Wick Jovem (pontas das garras presas ao corpo), Sylvar Jovem (casco cortado na divisão frente/trás), Dewy Jovem. Peças rígidas de propósito: manto do Loom Adulto, copa do Mossy Jovem/Adulto, anel do Eclipse Jovem, halo do Eclipse Adulto. **Teste automático:** `python tools/rig_check.py [Nome]` simula a pose (ângulos reais do `CreaturePose`) e lista as arestas que esticam; ponte entre dois ossos (ex.: `ArmL / FootL`) = bug. Esticar 10–25% no encontro osso/corpo é dobra normal.
+     - **Galeria dos Runans (só Studio):** `Controllers/DevGalleryController`. Portal na praça da cidade (-31, -3000) leva a uma plataforma no céu com todos os `RiggedCreatures` por linha evolutiva, no ciclo anda/parado/golpe/defesa (o Thorg usa Crush e Quake). Nada disso existe no jogo publicado.
+     - **5 linhas novas no jogo (dono, 21/12/2026: "fodase o MVP, se já temos os bichos, adicione-os"):** Dewy (Comum, Abissal), Wick (Ígneo), Chime (Épico, Arcano), Loom (Arcano) e Eclipse (Lendário, Astral), com elemento e comida das fichas. **Raridades revistas pelo dono em 21/12/2026** (ver MVP.md §21): Wick e Bloomback Incomuns, Sylvar Raro, Loom Épico (fica só nas zonas perigosas), Eclipse único Lendário selvagem (peso de Lendário nas zonas cortado à metade). Nascem na Floresta (temas em `ForestZones.Themes`; Lendário com peso baixo só em Desfiladeiro, Ruínas, Oco e Picos), têm kit Q/R/F + entrada (`Config/Skills`, só mecânicas que já existem), perfil de atributos, temperamento, textos do Bestiário e ícones (aliases em `UI/SkillGlyph`). Tudo PROVISÓRIO. Fora do ovo inicial.
+     - **Qualidade de textura (teste no Bark, 21/12/2026):** `tools/meshy_bake.py` substitui o `meshy_decimate.py`: assa normal map (relevo do original) e rugosidade, normais sem costura, cor com supersampling, 12k/15k/18k tris. Os mapas sobem como Image e o `install_creatures.luau` liga no SurfaceAppearance (`MAPS`). Antigos em `ServerStorage.CreatureBackup.*_preBake`. Se o dono aprovar: refazer todos.
+     - Formas mudam por estágio (ex.: Bark quadrúpede → bípede; Loom casulo flutuante → quadrúpede). `CreatureVisual` grava `PoseKey` (nome do modelo do estágio) e `Lib/CreaturePose` escolhe passo e voo por ele (`gait`/`flyers`). Voam: Void (todas), Eclipse (todas), Loom (só o casulo).
+     - Fluxo de um modelo novo: GLB cru em `assets/creatures/<bicho>_e<N>.glb` → tabela em `tools/creature_batch.ps1` (e1 = espécie, e2 = `_Jovem`, e3 = `_Adulto`; alvo de triângulos 6k/7k/9k, chefe 10k) → `powershell -File tools/creature_batch.ps1 <arquivo>` → `python tools/rig_auto.py grid <Nome>` (prévia com grade em `temp/rig_preview`) → pivôs e regras em `SPECS` de `tools/rig_auto.py` → `python tools/rig_auto.py rig <Nome>` (gera o GLB rigado + prévia colorida por osso; conferir) → upload (Open Cloud, Model) → id e altura em `tools/install_creatures.luau` → rodar no Studio. Prévia rápida de GLB cru: `python tools/creature_preview.py <saida.png> <arquivos>`. Os modelos antigos (filhotes) seguem em `tools/rig_creatures.py`.
      - **Para liberar uma espécie:** pôr o modelo em `ReplicatedStorage.Assets.RiggedCreatures` com o nome `<Espécie>_Jovem` e `<Espécie>_Adulto` (ex.: `Mossy_Jovem`), com PrimaryPart. Skin de variante do estágio: `Shared/VariantSkins/<Espécie>_<Estágio>_<Elemento>` (opcional; sem ela, tinge).
    - **Fusão FEITA (19/12/2026), aguardando teste do dono:**
      - **Estrelas** (`Config/Stars`, schema v9): toda criatura tem 1–5★. Selvagens nascem 1–3★ (82/15/3%, PROVISÓRIO); cada ★ multiplica força e vida (×1 / 1,45 / 2,1 / 3,05 / 4,4), recompensa do selvagem e preço de venda. Selvagens e seguidores mostram ★ na plaquinha e uma aura que cresce com as estrelas (`Lib/StarFx`); inventário e luta também mostram.
@@ -277,6 +339,49 @@ O código foi adequado ao `ARCHITECTURE.md` sem mudar a jogabilidade. O mapa de 
 27. **Favoritos (20/12/2026), aguardando teste do dono:** estrela em cada carta do Estábulo e na ficha; filtro "★ Favoritos"; favoritos aparecem primeiro. Favorito não vende nem vira oferenda de fusão (`rec.Favorite`, remote `Favorite`).
 28. **Ajuda de mira (20/12/2026), aguardando teste do dono:** "trapacinha" leve para crianças. Mira perto do bicho (silhueta + margem em pixels) → a magia entorta até a beirada do corpo, não o centro; longe, nada muda. Celular com zona maior. Só cliente (o servidor já confere a linha). Números em `Config.Combat.Spell.AimAssist` (PROVISÓRIO).
 29. **NPCs com personalidade (20/12/2026):** Mel joga maçã; Bento com Mossy dormindo ("z", acorda num pulo); Lyra levita sobre círculo mágico com runas orbitando; Oren com runa-cristal "bichinho" (parte `RuneCrystal` com atributo `Familiar`). Todos piscam, sorriem, falam em balão com a boca mexendo. **Voz 8-bit** nas falas (som próprio `tools/voice_blip.py`, asset 103160271338187), com tom por NPC (`DialogueController` VOICES). Modelos novos gerados pelo gerador de avatar do Roblox.
+30. **Foco na luta (21/12/2026), aguardando teste do dono** (pedido: "ainda é confuso, não dá pra entender o que tá acontecendo"):
+   - reservas (`Lib/BenchOrbs`) encolhem com flash e espiral até virar orbes na cor do elemento, com rastro, partículas próprias e brilho reduzido perto da câmera. Desmaiados ficam cinza e sem pulso. Na troca e no pouso, o corpo cresce com impulso sobre o anel. Recolher usa `DodgeWhoosh` e liberar usa `Sparkle`, com variação de tom. O cliente corrige o pivô dos seguidores procedurais e ignora a cerca do treino ao medir o piso.
+   - placa do selvagem comum e do boneco (`UI/EnemyPlate`) com arte Panel e BarFrame, nome, nível, vida, relógio e tempo da luta. O trecho perdido pisca antes do rastro recuar. A marca segue o limite de domar e a borda dourada pulsa enquanto o servidor indica `Stunned`. Etiquetas entram e saem animadas, com barra de duração pelo relógio do servidor ou contagem de veneno. `PowerFx` mantém os efeitos no corpo sem sobrepor os ícones à placa. Chefe continua com a barra no topo.
+   - conferido no Studio com Ember, Mossy e Quartz, trocas 2/3, dano no boneco, Mossy selvagem em ponto de domar, simulador de iPhone 11 e pouso medido no piso. Prints em `prints-combate/`. Sem mudanças de regra ou servidor. Ainda há avisos de carregamento de assets no Studio (`203785492` e `82489493605764`).
+   - as cargas de reação (antes do estado) não aparecem: o servidor não as replica.
+35. **Visual anime + dia e noite (22/12/2026), aguardando teste do dono:**
+   - **visual anime** (`Controllers/VisualStyleController`): cores vivas, sombra recortada, materiais foscos, desfoque só no fundo distante. Sem contorno (testado e recusado). O Lighting salvo no place não muda; os valores originais estão em `ORIGINAL` no controller.
+   - **mouse:** padrão do Roblox (cursor solto, botão direito gira). "Câmera segue o mouse" no Tab liga o jeito antigo. Chave salva `MouseLock` (a antiga `MouseLook` é apagada ao carregar).
+   - **relógio** (`Shared/Util/WorldClock`): hora calculada de `workspace:GetServerTimeNow()`, igual para todos os servidores e mapas, sem rede. Noite das 19h às 5h. A noite dura menos que o dia (dono): 14 min de dia + 6 min de noite, com o relógio correndo mais rápido à noite (`Config/DayNight`, PROVISÓRIO).
+   - **visual do horário** (`Controllers/DayNightController`): camada por cima do anime, com pontos-chave de amanhecer, dia, fim de tarde dourado, crepúsculo e noite. Os lampiões do mapa (`Lamp`, `ArenaLamp`, `Lamp1L`…) acendem um por um às 18h e apagam às 6h20. Faixa "A noite caiu" / "Amanheceu" na virada, com som.
+   - **spawn** (`SpawnService`): espécie fora do horário não nasce, e a raridade sem candidata cai para a de baixo. Selvagem livre fora do horário vai embora quando não tem jogador a 70 studs (estado novo `Left`). Em luta, fica até acabar. Aprovado pelo dono (22/12/2026): noite = Wick, Loom, Eclipse; dia = Bloomback, Sylvar; o resto a qualquer hora (Void também). De dia não há Lendário selvagem.
+   - **teste no Studio:** Tab → "Hora do mundo (Studio)" pula para amanhecer, dia, pôr do sol e noite (`DevGrant { Clock = h }`).
+   - **pendente do dono:** testar e aprovar a duração (14 + 6 min).
+36. **Floresta mais habitada (22/12/2026), aguardando teste do dono** (pedido: "tem áreas com alguns bichos e áreas completamente vazias"):
+   - Medido no Play: 86 Runans para ~1,75 milhão de studs² de habitat (1 a cada ~20 mil studs², ~140 studs entre um e outro). Pontos desiguais: Picos 20, Desfiladeiro 28, Pântano 65 (o sorteio era no mapa todo e morro/água descartavam).
+   - Agora ~200 Runans (`Config.Biomes.Forest.Population` 190–198). `ForestZones.Share` = quantos vivem em cada região, proporcional à área: Orvalho 18, Âmbar 10, Lua 10, Cachoeiras/Pântano/Jardim 21, Cogumelos 22, Desfiladeiro/Oco/Picos 20, Ruínas 15. PROVISÓRIO.
+   - Pontos gerados **por região** (3 por Runan da cota, `Area.PointsPerRunan`), inclusive Orvalho/Âmbar/Lua, somados aos 72 do mapa. Ponto com peça sólida no lugar (casa, pedra, cerca) é descartado. Região sem chão plano suficiente avisa no Output.
+   - LOD no cliente (`WorldFxController`): a pose do selvagem roda todo frame até 110 studs da câmera, 10×/s até 260 e 4×/s além disso. Em luta, sempre todo frame.
+37. **Entrada da Floresta no canto, perigo pela distância (22/12/2026), aguardando teste do dono** (pedido: "o jogador spawna no meio de tudo e não dá pra saber que direção tem que ir"; "semi-linear: tudo em volta do spawn é fraco e vai ficando difícil se afastando, pra qualquer direção"):
+   - Portal movido para a borda sul (X 0, Z −484), de costas para o paredão. Clareira aplainada, lampiões, trilha nova até o anel. O acampamento antigo está em `ServerStorage.Archive.CampBeforeSouth`.
+   - As paisagens ficaram onde estavam; níveis, perigo, raridade, estrelas e variantes foram refeitos em degraus pela distância do portal (tabela em `docs/FLORESTA.md`). Começo seguro agora é o Bosque das Cerejeiras (`WildTricks.OffZones`).
+   - Placas de direção (`RegionSignController` + `Decor.Signs`) e coluna de luz no Coração das Raízes, visível do portal (`Decor.CrownBeacon`).
+   - Tutorial: na Floresta, aponta logo o Runan mais perto.
+   - Selvagem não para mais dentro de tronco/pedra na patrulha (`WildAIService.walkable` confere espaço para o corpo); pontos do mapa ocupados por peça sólida são descartados ao abrir.
+   - Conferido no Play: 193 Runans nas cotas, níveis em degrau, nenhum na água nem dentro de peça; letreiro, placas (PT) e coluna de luz na altura do jogador.
+   - Placas: texto entalhado na madeira (sulco escuro + borda clara, fonte Fondamento, reage à luz), ponta da seta pintada na cor do perigo.
+   - **Pendente do dono:** testar e **salvar o place** no Studio (o mapa mudou no Studio).
+38. **Sombras demorando ~10 s ao chegar na Floresta (22/12/2026), aguardando teste do dono:**
+   - Causa provável: o relógio do dia mudava o sol a cada 0,1 s e o mapa de sombras do Roblox, que se refaz aos poucos, nunca terminava depois do salto do portal. Agora o sol anda em degraus de 0,1 h (`DayNightController`, `SUN_STEP`); o resto da luz continua suave.
+   - Também: `StreamingMinRadius` 64 → 160 (no place) e o portal espera a cena até 150 studs (`Config.Portal.CoreRadius/AssetRadius`), incluindo `Wildlands` na varredura.
+   - Conferido no Play ao meio-dia: sombras já presentes na chegada do portal (2 viagens Hub → Floresta). No fim de tarde o chão fica todo na sombra por causa do sol baixo, não por carregamento.
+39. **Floresta com mais vida e coerente com o chão (22/12/2026), aguardando teste do dono** (pedido: "pouca variedade... pedras pequenas, normais, grandes, gigantes"; "tudo tem que fazer sentido: árvore em cima de pedra não"):
+   - `tools/fit_ground.luau`: árvore em pedra com chão suave ganhou bolsão de solo (só o material do terreno muda, copiando o chão vizinho: 112); árvore em penhasco/água (81), planta (216) e toco (16) em pedra saíram para `ServerStorage.Archive.GroundFit`.
+   - `tools/dress_variety.luau` (refaz `Decor.Variety` do zero): ~12,5 mil peças da biblioteca em escalas diferentes — seixos, pedras pequenas/médias/grandes/gigantes, cogumelos (pequenos, médios, gigantes no Jardim dos Cogumelos), flores, arbustos, troncos caídos, tocos, capim seco, folhas. Mistura por região (PROVISÓRIO) e por chão: pedra só recebe pedras; flor/arbusto só em grama; cogumelo/toco em solo. Longe das trilhas, da praça do portal e da arena.
+   - Nada flutuando (conferido peça a peça: 0); pedra grande colide, o resto não; sombra só em peças ≥ 4 studs.
+   - O "hat" da biblioteca é um chapéu de palha: não usar como cogumelo.
+40. **Retorno à cidade (22/12/2026), aguardando teste do dono** (pedido: "como o retorno do LoL: uns 5 s canalizando, vira essência aos poucos, vai pro céu, tela preta e reaparece no centro da cidade"):
+   - Botão no menu do HUD (tecla **H**, **L3** no controle; some na cidade). `RecallService` (servidor) + `RecallController` (visual de todos) + `Config.Recall` (tempos PROVISÓRIOS).
+   - 5 s parado: círculo rúnico gira no chão, fiapos sobem, o corpo vira essência dos pés para cima, barra "Voltando para a cidade". Andar, tomar dano, entrar em luta/captura ou montar cancela ("Retorno interrompido").
+   - Depois: clarão, esfera de essência sobe ao céu, a tela escurece devagar (viagem do `PortalService.recall`, sem véu) e a essência desce no círculo rúnico da praça (`World.Hub.Plaza.RecallPoint`, criado no Studio), com o corpo se refazendo.
+   - Conferido no Play: viagem completa Floresta → praça, cancelamento por deslocamento, corpo/câmera/luzes restaurados, sem sobras.
+   - Viagem (portal e retorno) não devolve mais a câmera presa em Scriptable.
+   - **Pendente do dono:** testar, **salvar o place** (marcador `RecallPoint`) e gerar o ícone do botão (prompt em `docs/UI_ARTE.md`, lote 10; hoje usa o ícone "Sparkle").
 14. Depois, uma etapa por vez, nas mecânicas que mudaram (lista acima): Hospital (itens 8, 9 e 21), depois início por ataque e o resto.
 
 ## Notas técnicas para a próxima sessão

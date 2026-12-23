@@ -16,6 +16,8 @@ Apoio (não manda em regra de jogo): **RESUMO.md**, resumo do jogo voltado ao jo
 
 **PODERES.md**: categorias de poderes (entrega e efeito), status e o kit de 3 poderes de cada espécie.
 
+**INIMIGOS.md**: poderes dos selvagens (A6): o kit em versão selvagem, avisos e respostas do jogador.
+
 **ELEMENTOS.md**: ciclo dos 7 elementos, multiplicadores, elemento de cada espécie e próximas fases.
 
 **BALANCEAMENTO.md**: lista do que ainda precisa de número. Os valores provisórios em uso ficam em `src/shared/Config`.

@@ -3,7 +3,8 @@
 local player = game.Players.LocalPlayer
 local Shared = game.ReplicatedStorage.Shared
 local Config = require(Shared.Config)
-local CreatureVisual = require(Shared.CreatureVisual)
+local CreatureVisual = require(script.Parent.Parent.Lib.CreatureVisual)
+local FormFx = require(script.Parent.Parent.Lib.FormFx)
 local Locale = require(Shared.Locale)
 local UI = script.Parent.Parent.UI
 local Build = require(UI.Build)
@@ -93,11 +94,13 @@ local function formsOf(sp: any, record: any): ({ Form }, number, number)
 		table.insert(list, { Key = v.Element, Stage = 1, Variant = v.Element, Name = t("el." .. v.Element),
 			Found = seen[v.Element] == true, Ready = true })
 	end
-	local stages = record and record.Stages or {}
-	for s = 2, #Config.Evolution.Stages do
-		local id = Config.Evolution.Stages[s].Id
-		table.insert(list, { Key = id, Stage = s, Name = t("evo.stage." .. id),
-			Found = stages[id] == true, Ready = Config.Evolution.hasModel(sp.Id, s) })
+	if sp.Id ~= "Runebark" then
+		local stages = record and record.Stages or {}
+		for s = 2, #Config.Evolution.Stages do
+			local id = Config.Evolution.Stages[s].Id
+			table.insert(list, { Key = id, Stage = s, Name = t("evo.stage." .. id),
+				Found = stages[id] == true, Ready = Config.Evolution.hasModel(sp.Id, s) })
+		end
 	end
 	local found, total = 0, 0
 	for _, f in list do
@@ -131,6 +134,7 @@ local function preview(parent: GuiObject, id: string, hidden: boolean, thumbnail
 	local yaw = if id=="Sylvar" then 18 else -15
 	model:PivotTo(CFrame.Angles(0,math.rad(yaw),0)*CFrame.new(-center.Position)*model:GetPivot())
 	model.Parent=view
+	if not hidden then FormFx.preview(model) end
 	local camera=Instance.new("Camera")
 	camera.FieldOfView=32
 	local function fit()
@@ -207,7 +211,9 @@ local function showPage()
 		table.insert(if form.Stage > 1 then stages else variants, form)
 	end
 	-- O Filhote é a própria espécie: abre a fileira de evoluções, sempre descoberto.
-	table.insert(stages, 1, { Key = "Filhote", Stage = 1, Name = t("evo.stage.Filhote"), Found = true, Ready = true })
+	if #stages > 0 then
+		table.insert(stages, 1, { Key = "Filhote", Stage = 1, Name = t("evo.stage.Filhote"), Found = true, Ready = true })
+	end
 	local tiles: { [string]: GuiObject } = {}
 	local current = "Base"
 	local function choose(form: Form)
@@ -288,23 +294,32 @@ local function showPage()
 		end
 	end
 	row("dex.variants", variants, 175, false)
-	row("dex.evolutions", stages, 317, true)
+	if #stages > 0 then row("dex.evolutions", stages, 317, true) end
 
-	local F = 282 -- altura das duas fileiras (variantes + evoluções)
+	local F = if #stages > 0 then 282 else 142
 	local lore = label(detail,t("dex.lore."..sp.Id),.045,177+F,.91,69,17,Theme.Text,true)
 	lore.Font = Theme.FontBody
 	lore.TextStrokeTransparency = 1
+	-- Classe (Config/Classes): brasão, nome da classe na cor dela e a especialidade da espécie.
+	local class = Config.Classes.of(sp.Id)
 	local role = Build.new("Frame",{Name="Role",Position=UDim2.new(.02,0,0,255+F),
-		Size=UDim2.new(.96,0,0,42),BackgroundColor3=Theme.BgLight,Parent=detail},{Build.corner(Theme.CornerSmall)})
-	Art.icon("Power",{Position=UDim2.fromOffset(8,5),Size=UDim2.fromOffset(32,32),Parent=role})
-	local specialty = label(role,t("dex.role."..sp.Id),0,4,1,34,20,Theme.Gold,true)
-	specialty.Position = UDim2.fromOffset(48,4)
-	specialty.Size = UDim2.new(1,-54,0,34)
+		Size=UDim2.new(.96,0,0,52),BackgroundColor3=Theme.BgLight,Parent=detail},{Build.corner(Theme.CornerSmall)})
+	if class then
+		Art.icon(class.Icon,{Position=UDim2.fromOffset(6,3),Size=UDim2.fromOffset(46,46),Parent=role})
+		local title = label(role,t("class."..class.Id),0,4,1,24,20,class.Color:Lerp(Theme.Text,.25),true)
+		title.Position = UDim2.fromOffset(58,4)
+		title.Size = UDim2.new(1,-64,0,22)
+	else
+		Art.icon("Power",{Position=UDim2.fromOffset(8,10),Size=UDim2.fromOffset(32,32),Parent=role})
+	end
+	local specialty = label(role,t("dex.role."..sp.Id),0,4,1,20,15,Theme.Gold,true)
+	specialty.Position = UDim2.fromOffset(58,27)
+	specialty.Size = UDim2.new(1,-64,0,20)
 	local skills = {}
 	for _, id in Config.Skills.forSpecies(sp.Id) do table.insert(skills,t("skill."..id)) end
-	label(detail,t("dex.skills"),.045,306+F,.91,22,16,Theme.Gold,true)
-	label(detail,table.concat(skills,"  ·  "),.045,328+F,.91,38,17,Theme.Text,true)
-	local y = 374+F
+	label(detail,t("dex.skills"),.045,316+F,.91,22,16,Theme.Gold,true)
+	label(detail,table.concat(skills,"  ·  "),.045,338+F,.91,38,17,Theme.Text,true)
+	local y = 384+F
 	local function line(key: string, value: string)
 		Build.new("Frame",{Position=UDim2.new(.04,0,0,y),Size=UDim2.new(.92,0,0,1),
 			BackgroundColor3=Theme.StrokeSoft,BackgroundTransparency=.55,BorderSizePixel=0,Parent=detail})

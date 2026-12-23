@@ -6,6 +6,7 @@ local Build = require(script.Parent.Build)
 local Theme = require(script.Parent.Theme)
 local Glyph = require(script.Parent.SkillGlyph)
 local Art = require(script.Parent.Art)
+local Radial = require(script.Parent.Radial)
 local Deck = {}
 local rgb = Color3.fromRGB
 local ink = rgb(14, 22, 38)
@@ -36,6 +37,8 @@ end
 export type Action = {
 	Root: Frame, Icon: Frame, Name: TextLabel, Shade: Frame, Timer: TextLabel,
 	Ring: UIStroke, Ready: boolean, Key: TextLabel, Accent: Color3, LastFraction: number,
+	-- Só nos medalhões dos poderes do Runan (orb): recarga em relógio e anel de energia (Despertar).
+	Radial: Radial.Fill?, Energy: Radial.Fill?, Percent: TextLabel?, Glow: ImageLabel?,
 }
 
 local function action(parent: Frame, id: string, x: number, width: number, color: Color3, callback: (() -> ())?, hold: ((InputObject) -> ())?): Action
@@ -88,21 +91,99 @@ local function action(parent: Frame, id: string, x: number, width: number, color
 		Accent=color, LastFraction=-1 }
 end
 
+-- Poder do Runan como medalhão (o ícone do Lote 9 é o botão): sem caixa, tecla num selo embaixo,
+-- nome pequeno abaixo, recarga em relógio por cima. awaken: anel da Energia Rúnica em volta.
+local function orb(parent: Frame, id: string, color: Color3, awaken: boolean, hold: (InputObject) -> ()): Action
+	local holder = Build.new("Frame", { Name = id, BackgroundTransparency = 1, Parent = parent })
+	local gem = Build.new("Frame", {
+		Name = "Gem", AnchorPoint = Vector2.new(.5, 0), Position = UDim2.fromScale(.5, 0),
+		BackgroundColor3 = ink, BackgroundTransparency = .1, Parent = holder,
+	}, { Build.corner(UDim.new(1, 0)), Build.new("UIAspectRatioConstraint", {}) })
+	-- Brilho atrás do medalhão: acende quando o poder fica pronto (e pulsa no Despertar cheio).
+	local glow = Build.new("ImageLabel", {
+		Name = "Glow", AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5),
+		Size = UDim2.fromScale(1.7, 1.7), BackgroundTransparency = 1, Image = "rbxassetid://70376639194265",
+		ImageColor3 = color, ImageTransparency = 1, ZIndex = 0, Parent = gem,
+	})
+	local energy: Radial.Fill? = nil
+	if awaken then
+		-- Anel da energia: trilho escuro + fatia dourada que gira, atrás do medalhão.
+		local track = Build.new("Frame", {
+			Name = "Track", AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5),
+			Size = UDim2.fromScale(1.2, 1.2), BackgroundColor3 = ink, BackgroundTransparency = .25, ZIndex = 1, Parent = gem,
+		}, { Build.corner(UDim.new(1, 0)), Build.stroke(color:Lerp(ink, .5), 1.5, .2) })
+		local fill = Radial.new(track, color, 0, 2)
+		energy = fill
+	end
+	local ring = Build.stroke(color, 2, .3)
+	ring.Parent = gem
+	-- O ícone do Lote 9 sai 1,3× a camada (SkillGlyph): a camada tem 1/1,3 do medalhão.
+	local icon = Build.new("Frame", {
+		Name = "Icon", AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5),
+		Size = UDim2.fromScale(1 / 1.3, 1 / 1.3), BackgroundTransparency = 1, ZIndex = 3, Parent = gem,
+	})
+	local shade = Build.new("Frame", {
+		Name = "Cooldown", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, ZIndex = 5, Parent = gem,
+	}, { Build.corner(UDim.new(1, 0)) })
+	local radial = Radial.new(shade, Color3.new(0, 0, 0), .38, 5)
+	local timer = Build.text({
+		Name = "Seconds", Size = UDim2.fromScale(1, 1), Text = "", MaxTextSize = 24, ZIndex = 6, Parent = gem,
+	})
+	local key = Build.text({
+		Name = "Key", AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, 1), Size = UDim2.fromOffset(24, 18),
+		Text = "", TextStrokeTransparency = 1, MaxTextSize = 13, Font = Theme.FontBody,
+		BackgroundColor3 = color, BackgroundTransparency = 0, TextColor3 = ink, ZIndex = 7, Parent = gem,
+	})
+	Build.corner(UDim.new(0, 5)).Parent = key
+	Build.stroke(ink, 1.5, .1).Parent = key
+	local label = Build.text({
+		Name = "Label", AnchorPoint = Vector2.new(.5, 0), Text = "", MaxTextSize = 13, TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 4, Parent = holder,
+	})
+	local percent: TextLabel? = nil
+	if awaken then
+		percent = Build.text({
+			Name = "Percent", AnchorPoint = Vector2.new(.5, 1), Position = UDim2.new(.5, 0, 0, -6),
+			Size = UDim2.fromOffset(60, 16), Text = "", MaxTextSize = 14, TextColor3 = color, ZIndex = 7, Parent = gem,
+		})
+	end
+	local hit = Build.new("TextButton", {
+		Name = "Hit", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 10, Parent = gem,
+	}, { Build.corner(UDim.new(1, 0)) })
+	hit.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			hold(input)
+		end
+	end)
+	return { Root = holder, Icon = icon, Name = label, Shade = shade, Timer = timer, Ring = ring, Ready = true, Key = key,
+		Accent = color, LastFraction = -1, Radial = radial, Energy = energy, Percent = percent, Glow = glow }
+end
+
 -- Poderes da criatura: Q comum, R utilidade, F assinatura (docs/PODERES.md).
 function Deck.create(root: Frame, skill: (number, InputObject?) -> (), fire: (number,InputObject) -> (), evade: () -> ())
-	local pet, title = panel(root, "CreaturePowers", 454, sea)
+	-- Poderes do Runan: medalhões soltos, sem moldura de painel (o retrato da carta já diz de quem são).
+	local pet = Build.new("Frame", {
+		Name = "CreaturePowers", Size = UDim2.fromOffset(360, 112), AnchorPoint = Vector2.new(.5, 1),
+		BackgroundTransparency = 1, Parent = root,
+	})
+	Build.new("UIScale", { Name = "Fit", Parent = pet })
+	local title = Build.text({ Name = "Title", Visible = false, Text = "", Parent = pet }) -- só compatibilidade
 	local player, playerTitle = panel(root, "PlayerMagic", 438, arcane)
 	-- Poderes saem ao apertar (o raio canaliza enquanto o dedo/clique segura).
 	local buttons: {[string]: Action} = {
-		Skill1 = action(pet, "Skill1", 9, 140, sea, nil, function(input) skill(1, input) end),
-		Skill2 = action(pet, "Skill2", 157, 140, rgb(150, 190, 255), nil, function(input) skill(2, input) end),
-		Skill3 = action(pet, "Skill3", 305, 140, rgb(255, 202, 103), nil, function(input) skill(3, input) end),
+		-- Cores das molduras do Lote 9: Q azul, R verde, F dourada, T rúnica.
+		Skill1 = orb(pet, "Skill1", rgb(96, 170, 255), false, function(input) skill(1, input) end),
+		Skill2 = orb(pet, "Skill2", rgb(98, 222, 120), false, function(input) skill(2, input) end),
+		Skill3 = orb(pet, "Skill3", rgb(255, 202, 90), false, function(input) skill(3, input) end),
 		Slot1 = action(player, "Slot1", 9, 156, arcane, nil, function(input) fire(1,input) end),
 		Slot2 = action(player, "Slot2", 165, 156, arcane, nil, function(input) fire(2,input) end),
 		Spell = action(player, "Finish", 9, 156, arcane, nil, function(input) fire(0,input) end),
 		Dodge = action(player, "Dodge", 165, 156, breeze, evade),
+		-- Despertar Rúnico (A3): medalhão maior na ponta direita, com o anel da Energia Rúnica.
+		Skill4 = orb(pet, "Awaken", rgb(255, 214, 110), true, function(input) skill(4, input) end),
 	}
 	buttons.Spell.Root.Visible=false
+	buttons.Skill4.Root.Visible=false
 	Glyph.set(buttons.Spell.Icon, "Burst")
 	Glyph.set(buttons.Dodge.Icon, "Dodge")
 	return { Pet=pet, Player=player, Title=title, PlayerTitle=playerTitle, Buttons=buttons }
@@ -118,7 +199,6 @@ function Deck.fit(view: View, size: Vector2, input: Enum.PreferredInput)
 	local dock = Layout.actions(size,touch)
 	local compact,scale = dock.Compact,dock.Scale
 	local pet,player = view.Pet, view.Player
-	pet.Size = if compact then UDim2.fromOffset(278,98) else UDim2.fromOffset(404,84)
 	player.Size = if compact then UDim2.fromOffset(278,98) else UDim2.fromOffset(382,84)
 	player.Position = UDim2.new(0,dock.PlayerX,1,-dock.Bottom)
 	pet.Position = UDim2.new(0,dock.PetX,1,-dock.Bottom-(if dock.Stacked then 118*scale else 0))
@@ -126,9 +206,31 @@ function Deck.fit(view: View, size: Vector2, input: Enum.PreferredInput)
 	petScale.Scale = scale
 	local playerScale = player:FindFirstChild("Fit") :: UIScale
 	playerScale.Scale = scale
-	local bindings = if gamepad then {Skill1="X", Skill2="RB", Skill3="Y", Spell="Y", Slot1="R2", Slot2="L2", Dodge="B"}
-		else {Skill1="Q", Skill2="R", Skill3="F", Spell="F", Slot1="M1", Slot2="M2", Dodge="Ctrl"}
+	local bindings = if gamepad then {Skill1="X", Skill2="RB", Skill3="Y", Spell="Y", Slot1="R2", Slot2="L2", Dodge="B", Skill4="DPad"}
+		else {Skill1="Q", Skill2="R", Skill3="F", Spell="F", Slot1="M1", Slot2="M2", Dodge="Ctrl", Skill4="T"}
+	-- Medalhões do Runan: Q R F em fileira e o Despertar (T) maior na ponta. No toque, menores e sem nome.
+	local small, big, gap = if compact then 52 else 62, if compact then 68 else 80, if compact then 16 else 26
+	pet.Size = UDim2.fromOffset(small * 3 + gap * 3 + big + 8, if compact then 96 else 118)
+	local x = 4
+	for slot = 1, 4 do
+		local b = view.Buttons[`Skill{slot}`]
+		local d = if slot == 4 then big else small
+		local gem = b.Icon.Parent :: Frame
+		if slot == 4 then x += 6 end
+		b.Root.Size = UDim2.fromOffset(d + gap, (pet.Size.Y.Offset))
+		b.Root.Position = UDim2.fromOffset(x - gap / 2, 0)
+		gem.Size = UDim2.fromOffset(d, d)
+		gem.Position = UDim2.new(.5, 0, 0, (if compact then 76 else 86) - d)
+		b.Name.Visible = not compact
+		b.Name.Position = UDim2.new(.5, 0, 0, (if compact then 76 else 86) + 12)
+		b.Name.Size = UDim2.new(1, 0, 0, 28)
+		b.Key.Visible = not touch
+		b.Key.Text = bindings[`Skill{slot}`]
+		b.Key.Size = UDim2.fromOffset(if #bindings[`Skill{slot}`] > 1 then 34 else 22, 17)
+		x += d + gap
+	end
 	for id, b in view.Buttons do
+		if b.Radial then continue end -- medalhões já posicionados acima
 		local spell = id=="Spell" or id=="Slot1" or id=="Slot2" -- botões do Domador (largos, tecla com texto)
 		local col = COLUMN[id] or 0
 		local gem = b.Icon.Parent :: Frame

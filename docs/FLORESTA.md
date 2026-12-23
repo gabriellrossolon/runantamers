@@ -1,16 +1,24 @@
 # Floresta
 
-Do acampamento, atravesse a ponte. A passarela cruza o lago central. As trilhas das margens passam pela Mata Lunar e pelo Bosque de Âmbar. Para encontrar o Runebark, siga além do lago, atravesse os pórticos das ruínas e passe sob os arcos de raízes.
+O portal do Hub deixa o jogador num canto: a clareira do portal, na borda sul (X 0, Z −484), de costas para o paredão de pedra. Daí a Floresta abre em leque e é livre para andar em qualquer direção. Ela é **semi-linear**: quanto mais longe do portal, em qualquer direção, mais perigosa a região (decisão do dono, 22/12/2026). O Runebark fica na ponta norte. Uma coluna de luz verde-dourada sai do Coração das Raízes e se vê desde o portal (`Decor.CrownBeacon`, modelo `Persistent` no streaming).
 
-| Região | Direção | Vida e dano selvagem | Ouro por vitória | Peso de população |
+| Degrau | Região | Distância do portal | Nível | Perigo |
 | --- | --- | --- | --- | --- |
-| Clareira do Orvalho | Entrada | 1× | 1× | 6 |
-| Bosque de Âmbar | X positivo | 1,12× | 1,25× | 5 |
-| Mata Lunar | X negativo | 1,25× | 1,60× | 4 |
+| 1 | Bosque das Cerejeiras (em volta do portal) | 0–400 | 1–4 | Tranquilo |
+| 2 | Brejo dos Vaga-lumes (oeste), Pinheiral da Neblina (leste) | ~500 | 4–8 | Desafiador |
+| 2 | Clareira do Orvalho (miolo) | ~560 | 6–10 | Desafiador |
+| 3 | Bosque de Âmbar, Mata Lunar | ~800 | 9–13 | Perigoso |
+| 3 | Vale das Cascatas (leste), Bosque dos Cogumelos (oeste) | ~835 | 10–15 | Perigoso |
+| 4 | Ravina das Sequoias, Floresta Sombria, Mata das Ruínas | ~1.100 | 14–19 | Muito perigoso |
+| — | Coração das Raízes (chefe) | ~1.280 | 20 | Santuário |
 
-Os pesos distribuem os 14 a 18 selvagens entre as regiões. Cada uma tem 24 pontos possíveis. A clareira recebe espécies passivas. O Void só pode nascer na Mata Lunar dentro da Floresta. Os bônus regionais terminam na captura.
+Raridade, estrelas e variantes sobem junto com o degrau (`Config/ForestZones`). As Cerejeiras têm só comuns 1★, sem Colosso e sem poderes de selvagem (`WildTricks.OffZones`). Lendário selvagem só no último degrau. Números PROVISÓRIOS.
 
-Os ajustes ficam em `src/shared/Config/ForestZones.luau`. A função `at` identifica a região do jogador. A função `habitat` exclui também o acampamento e o acesso ao santuário dos pontos válidos para encontros comuns.
+Uma trilha sai do portal para o norte e encontra o anel de trilhas. Placas de madeira (`Decor.Signs`, tábuas com a tag `RegionSign` e o atributo `Zone`) mostram nome, nível e perigo das regiões em cada direção; o texto é escrito no cliente (`RegionSignController`), em PT/EN. Placas: entroncamento sul (Orvalho ↑, Brejo, Pinheiral) e miolo, onde ficava o portal antigo (Coração das Raízes ↑, Mata Lunar, Âmbar).
+
+População: cerca de 200 Runans, com cota por região em `ForestZones.Share`, proporcional à área. Os pontos de spawn são gerados por região ao abrir o servidor, e não nascem Runans num raio de 58 studs do portal (`Forest.Entrance`). O acampamento anterior está guardado em `ServerStorage.Archive.CampBeforeSouth`, junto com os props retirados da clareira nova.
+
+Os ajustes ficam em `src/shared/Config/ForestZones.luau` e `Config/Levels.luau`. A função `at` identifica a região do jogador e a função `habitat` exclui a clareira do portal e o acesso ao santuário.
 
 ## Trilhas de exploração
 
@@ -27,7 +35,7 @@ Oito saídas conectam a mata central ao circuito externo. A trilha contorna o ce
 | Bosque das Cerejeiras | 0, -354 | Flores, pétalas e colinas baixas |
 | Pinheiral da Neblina | 308, -164 | Pinhais altos e bancos de neblina |
 
-As oito regiões aparecem em `ForestZones.at` e ficam fora de `habitat`. Não recebem encontros por enquanto. As pastas em `Workspace.World.Wildlands` ficam fora do modelo atômico da floresta central para permitir carregamento por proximidade.
+As oito regiões aparecem em `ForestZones.at` e têm Runans (ver tabela de degraus acima). As pastas em `Workspace.World.Wildlands` ficam fora do modelo atômico da floresta central para permitir carregamento por proximidade.
 
 ## Coração das Raízes e Runebark
 

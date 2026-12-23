@@ -19,6 +19,7 @@ local Formulas = require(Shared.Util.Formulas)
 local Log = require(Shared.Util.Log)
 local Remote = require(script.Parent.Parent.Lib.Remote)
 local Guard = require(script.Parent.Parent.Lib.Guard)
+local Events = require(script.Parent.Parent.Lib.Events)
 local DataService = require(script.Parent.DataService)
 local SyncService = require(script.Parent.SyncService)
 local SpawnService = require(script.Parent.SpawnService)
@@ -105,6 +106,7 @@ local function finish(player: Player, reason: string, silent: boolean?)
 	end
 	sessions[player] = nil
 	SpawnService.release(s.SpawnId)
+	Events.CaptureEnded:Fire(player, s.SpawnId, reason)
 	if not silent then
 		Remote.fire("CaptureEnded", player, { SessionId = s.Id, Result = reason, Species = s.Species })
 	end
@@ -134,7 +136,8 @@ local function succeed(player: Player, s: Session)
 	InventoryService.autoEquip(player, id) -- vaga no time: já entra
 	sessions[player] = nil
 	local position = SpawnService.markCaptured(s.SpawnId, "Tamed")
-	require(script.Parent.SpellBookService).rollShard(player, Formulas.elementOf({ Species = s.Species, Element = s.Variant }), false, position)
+	Events.CaptureEnded:Fire(player, s.SpawnId, "Success")
+	require(script.Parent.SpellBookService).rollShard(player, Formulas.elementOf({ Species = s.Species, Element = s.Variant }), false, position, s.Rarity)
 	Remote.fire("CaptureEnded", player, {
 		SessionId = s.Id,
 		Result = "Success",
@@ -306,6 +309,7 @@ local function feed(player: Player, rawFood: unknown)
 	choosing[player] = nil
 	if not start(player, c.SpawnId, foodId) then
 		SpawnService.release(c.SpawnId)
+		Events.CaptureEnded:Fire(player, c.SpawnId, "Cancelled")
 		Remote.fire("CaptureEnded", player, { SessionId = "", Result = "Cancelled" })
 	end
 end
@@ -317,6 +321,7 @@ local function cancelChoose(player: Player, silent: boolean?)
 	end
 	choosing[player] = nil
 	SpawnService.release(c.SpawnId)
+	Events.CaptureEnded:Fire(player, c.SpawnId, "Cancelled")
 	if not silent then
 		Remote.fire("CaptureEnded", player, { SessionId = "", Result = "Cancelled" })
 	end

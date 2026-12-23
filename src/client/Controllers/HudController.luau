@@ -15,6 +15,8 @@ local Build = require(script.Parent.Parent.UI.Build)
 local Layout = require(script.Parent.Parent.UI.HudLayout)
 local StateController = require(script.Parent.StateController)
 local Art = require(script.Parent.Parent.UI.Art)
+local EggView = require(script.Parent.Parent.UI.EggView)
+local Audio = require(script.Parent.Parent.Lib.Audio)
 
 local HudController = {}
 
@@ -62,6 +64,11 @@ local function floatText(text: string, color: Color3)
 	end)
 end
 
+-- Essência que o contador mostra agora (sobe junto com a que está chegando); a lanterna enche por ela.
+function HudController.shownEssence(): number
+	return shownGold
+end
+
 -- Chamado pelas moedas voando (derrota): segura o contador até elas chegarem.
 function HudController.holdGold(amount: number)
 	pendingFly += amount
@@ -106,26 +113,71 @@ local function updateGold(data: any, previous: any)
 	shownGold = target
 end
 
--- Bolsa de ovos: aparece com o ovo do Ancião e some quando ele vai para o pedestal.
-HudController.eggPlaced = false
+-- Bolsa de ovos (Rework dos Ovos): aparece com qualquer ovo na bolsa ou chocando; mostra o total
+-- na bolsa e um selo "!" quando algum ovo está pronto. Clicar abre a Bolsa de Ovos.
+local eggBadge: Frame? = nil
+local eggLabel: TextLabel? = nil
+local eggShownType: string? = nil
+local lastEggCount = -1
+
+local function eggState(data: any): (number, number, boolean, string?)
+	local eggs = data and data.Eggs
+	if not eggs then
+		return 0, 0, false, nil
+	end
+	local count = Config.Eggs.bagCount(eggs.Bag)
+	local busy, ready = 0, false
+	local now = workspace:GetServerTimeNow()
+	for _, entry in eggs.Slots do
+		busy += 1
+		ready = ready or now >= entry.Ends
+	end
+	-- Ovo da vitrine: o inicial, senão o mais "alto" da bolsa, senão o que está chocando.
+	local show: string? = if (eggs.Bag.Starter or 0) > 0 then "Starter" else nil
+	if not show then
+		for i = #Config.Eggs.List, 1, -1 do
+			local id = Config.Eggs.List[i].Id
+			if (eggs.Bag[id] or 0) > 0 then
+				show = id
+				break
+			end
+		end
+	end
+	if not show then
+		for _, entry in eggs.Slots do
+			show = entry.Type
+			break
+		end
+	end
+	return count, busy, ready, show
+end
+
 local function updateEggBag(data: any, previous: any)
 	local bag = HudController.EggBag :: Frame?
-	if not bag then
+	if not bag or not eggLabel or not eggBadge then
 		return
 	end
-	if data.Starter ~= "Egg" then
-		HudController.eggPlaced = false
+	local count, busy, ready, show = eggState(data)
+	local visible = count > 0 or busy > 0
+	eggLabel.Text = `{Locale.t("egg.bag")} x{count}`
+	eggBadge.Visible = ready
+	if show and show ~= eggShownType and HudController.EggIcon then
+		eggShownType = show
+		EggView.set(HudController.EggIcon, show)
 	end
-	local show = data.Starter == "Egg" and not HudController.eggPlaced
-	if show and not bag.Visible then
+	if visible and not bag.Visible then
 		bag.Visible = true
-		if previous and previous.Starter ~= "Egg" then
+		if previous then
 			Build.pop(bag, 0.35)
 			Build.flash(bag, Theme.Gold, 0.4)
 		end
-	elseif not show then
+	elseif not visible then
 		bag.Visible = false
+	elseif previous and lastEggCount >= 0 and count > lastEggCount then
+		Build.pop(bag, 0.25)
+		Build.flash(bag, Theme.Good, 0.3)
 	end
+	lastEggCount = count
 end
 
 function HudController.refreshEggBag()
@@ -245,43 +297,50 @@ function HudController.Init()
 		})
 		foodChips[t.Id]={ Frame=chip, Count=count, Last=0 }
 	end
-	-- Bolsa de ovos (tutorial): o ovo do Ancião fica aqui até ser posto no pedestal do Jardim.
+	-- Bolsa de ovos: total na bolsa + selo quando algum ovo está pronto; clicar abre a Bolsa.
 	local bag = Build.new("Frame", {
 		Name = "EggBag", Position = UDim2.fromOffset(16, 76), Size = UDim2.fromOffset(132, 50),
 		BackgroundTransparency = 1, Visible = false, Parent = top,
 	})
 	Art.frame("Pill", { Name = "Skin", ZIndex = 0, ImageColor3 = Color3.fromRGB(190, 236, 255), Parent = bag }, 0.16)
-	local eggView = Build.new("ViewportFrame", {
-		Name = "Egg", Position = UDim2.fromOffset(4, 1), Size = UDim2.fromOffset(48, 48), BackgroundTransparency = 1,
-		Ambient = Color3.fromRGB(190, 200, 220), LightColor = Color3.fromRGB(255, 250, 235), Parent = bag,
-	})
-	Build.text({
-		Name = "Label", Position = UDim2.fromOffset(54, 9), Size = UDim2.fromOffset(72, 30), Text = Locale.t("egg.bag") .. " x1",
+	local eggView = EggView.viewport("Starter", { Name = "Egg", Position = UDim2.fromOffset(4, 1), Size = UDim2.fromOffset(48, 48), Parent = bag }, 1.2)
+	eggLabel = Build.text({
+		Name = "Label", Position = UDim2.fromOffset(54, 9), Size = UDim2.fromOffset(72, 30), Text = Locale.t("egg.bag") .. " x0",
 		TextXAlignment = Enum.TextXAlignment.Left, MaxTextSize = 20, TextStrokeTransparency = 0.2, Parent = bag,
 	})
+	local badge = Build.new("Frame", {
+		Name = "Ready", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -4, 0, 6), Size = UDim2.fromOffset(24, 24),
+		BackgroundColor3 = Theme.Good, Visible = false, ZIndex = 4, Parent = bag,
+	}, { Build.corner(UDim.new(1, 0)), Build.stroke(Color3.new(1, 1, 1), 2) })
+	Build.text({ Size = UDim2.fromScale(1, 1), Text = "!", MaxTextSize = 20, ZIndex = 5, Parent = badge })
+	eggBadge = badge
+	local click = Build.new("TextButton", { Name = "Open", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 6, Parent = bag })
+	click.MouseEnter:Connect(function()
+		Build.pop(bag, 0.06)
+		Audio.play("UiHover", { volume = 0.4 })
+	end)
+	click.Activated:Connect(function()
+		Audio.play("UiClick")
+		Build.pop(bag, -0.08)
+		local EggBagController = require(script.Parent.EggBagController) :: any
+		EggBagController.open()
+	end)
 	HudController.EggBag = bag
 	HudController.EggIcon = eggView
+	-- Selo "pronto" pulsando e conferido sozinho (o tempo corre sem novo estado do servidor).
 	task.spawn(function()
-		local assets = game:GetService("ReplicatedStorage"):WaitForChild("Assets", 10)
-		local template = assets and assets:FindFirstChild("StarterEgg")
-		if not template or not template:IsA("Model") then
-			return
-		end
-		local egg = template:Clone()
-		egg:PivotTo(CFrame.new())
-		egg.Parent = eggView
-		local cam = Instance.new("Camera")
-		local _, size = egg:GetBoundingBox()
-		cam.FieldOfView = 40
-		cam.CFrame = CFrame.lookAt(Vector3.new(0, size.Y * 0.1, size.Magnitude * 1.45), Vector3.zero)
-		cam.Parent = eggView
-		eggView.CurrentCamera = cam
-		game:GetService("RunService").RenderStepped:Connect(function()
-			if bag.Visible then
-				local t = os.clock()
-				egg:PivotTo(CFrame.Angles(0, t * 1.2, math.sin(t * 3) * 0.12))
+		while true do
+			task.wait(1)
+			if bag.Visible and StateController.data then
+				local _, _, ready = eggState(StateController.data)
+				badge.Visible = ready
 			end
-		end)
+		end
+	end)
+	RunService.RenderStepped:Connect(function()
+		if badge.Visible then
+			Build.scaleOf(badge).Scale = 1 + math.abs(math.sin(os.clock() * 4)) * 0.18
+		end
 	end)
 	local scale = Build.new("UIScale", { Name="Fit", Parent=top })
 

@@ -24,7 +24,7 @@ local Build = require(script.Parent.Parent.UI.Build)
 local Art = require(script.Parent.Parent.UI.Art)
 local Audio = require(script.Parent.Parent.Lib.Audio)
 local Juice = require(script.Parent.Parent.Lib.Juice)
-local CreatureVisual = require(Shared.CreatureVisual)
+local CreatureVisual = require(script.Parent.Parent.Lib.CreatureVisual)
 
 local NpcController = {}
 
@@ -146,14 +146,16 @@ end
 local function makePet(npc: Npc)
 	local ok, pet = pcall(CreatureVisual.model, "Mossy")
 	if not ok or not pet then return end
-	pet:ScaleTo(0.85)
+	pet:ScaleTo(pet:GetScale() * 0.85)
 	for _, d in pet:GetDescendants() do
 		if d:IsA("BasePart") then d.Anchored, d.CanCollide, d.CanQuery = true, false, false end
 	end
 	local spot = npc.Base * CFrame.new(-2.8, 0, -1.2)
 	local _, size = pet:GetBoundingBox()
 	local y = groundY(spot.Position, { npc.Model, fxRoot() }) or (npc.Base.Position.Y - 3)
-	npc.PetBase = CFrame.new(spot.Position.X, y + size.Y / 2, spot.Position.Z) * (npc.Base - npc.Base.Position) * CFrame.Angles(0, math.rad(-60), 0)
+	local center = pet:GetBoundingBox()
+	local support = pet:GetPivot().Y - center.Y + size.Y / 2
+	npc.PetBase = CFrame.new(spot.Position.X, y + support, spot.Position.Z) * (npc.Base - npc.Base.Position) * CFrame.Angles(0, math.rad(-60), 0)
 	pet:PivotTo(npc.PetBase :: CFrame)
 	pet.Parent = fxRoot()
 	npc.Pet = pet

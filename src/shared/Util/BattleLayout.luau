@@ -17,10 +17,11 @@ local function flat(v: Vector3): Vector3
 end
 
 -- Posição da criatura em campo. sway = balanço em radianos (0 no servidor).
-function BattleLayout.fighter(wildPos: Vector3, wildRadius: number, ownerPos: Vector3, width: number, sway: number?): Vector3
+-- extra = distância a mais do estilo de combate (Config/CombatStyles: à distância fica mais longe).
+function BattleLayout.fighter(wildPos: Vector3, wildRadius: number, ownerPos: Vector3, width: number, sway: number?, extra: number?): Vector3
 	local toOwner = flat(ownerPos - wildPos)
 	local angle = (if toOwner.Magnitude > 0.1 then math.atan2(toOwner.Z, toOwner.X) else 0) + BattleLayout.FighterTurn + (sway or 0)
-	local radius = wildRadius + 4 + math.max(2, width)
+	local radius = wildRadius + 4 + math.max(2, width) + (extra or 0)
 	return wildPos + Vector3.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
 end
 

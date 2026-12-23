@@ -42,19 +42,45 @@ local function seal(parent:Instance,color:Color3,width:number,texture:string)
 	return p
 end
 
-function Effects.pulse(orb:BasePart,charged:boolean,mastery:number?)
+local gold=Color3.fromRGB(255,203,82)
+
+-- A estrela altera só a apresentação. A maestria continua definindo as formas.
+local function constellation(parent:Instance,color:Color3,stars:number,radius:number)
+	if stars<=1 then return nil end
+	local gems={}
+	local tint=if stars==5 then gold else color:Lerp(white,.38)
+	for i=1,stars do
+		local gem=part(parent,tint,Vector3.new(.19,.42,.19)*math.clamp(radius*.65,.8,2))
+		gem.Transparency=.06
+		table.insert(gems,gem)
+	end
+	local halo=if stars>=4 then seal(parent,tint,radius*2.35,if stars==5 then Juice.PFX.ritual else Juice.PFX.ring) else nil
+	return function(frame:CFrame,angle:number)
+		if halo then halo.CFrame=frame*CFrame.Angles(0,0,-angle*.5) end
+		for i,gem in gems do
+			local spin=angle+i*2*math.pi/stars
+			gem.CFrame=frame*CFrame.Angles(0,0,spin)*CFrame.new(0,radius,.2*math.sin(spin*2))*CFrame.Angles(0,angle,0)
+		end
+	end
+end
+
+function Effects.pulse(orb:BasePart,charged:boolean,mastery:number?,stars:number)
+	local orbitFolder=if stars>1 then Instance.new("Folder",orb) else nil
+	local orbit=if orbitFolder then constellation(orbitFolder,Spells.Pulse,stars,if charged then 1.85 else 1.32) else nil
 	local level=mastery or 1
-	orb.Size*=1+.12*(level-1)
+	orb.Size*=(1+.12*(level-1))*(1+.1*(stars-1))
 	local ring=seal(orb,Spells.Pulse,(if charged then 3.7 else 2.2)*(1+.1*(level-1)),Juice.PFX.ring)
 	local corona=if level>=5 then seal(orb,Spells.Pulse,5,Juice.PFX.ritual) else nil
 	local halo=if charged or level>=3 then seal(orb,white,3,Juice.PFX.hexagon) else nil
 	return function(a:number)
 		if a>=1 then
 			ring:Destroy()
+			if orbitFolder then orbitFolder:Destroy() end
 			if corona then corona:Destroy() end
 			if halo then halo:Destroy() end
 			return
 		end
+		if orbit then orbit(orb.CFrame,a*8) end
 		if corona then corona.CFrame=orb.CFrame*CFrame.Angles(0,0,a*11) end
 		ring.CFrame=orb.CFrame*CFrame.Angles(1.07,0,a*7)
 		if halo then halo.CFrame=orb.CFrame*CFrame.Angles(-1.07,0,-a*7) end
@@ -84,12 +110,12 @@ local function center(model:Model?,fallback:Vector3):Vector3
 end
 
 -- A onda acompanha a face atingida, inclusive em rampas, paredes e tetos.
-function Effects.surface(point:Vector3,normal:Vector3,color:Color3,kind:string,mine:boolean,mastery:number?)
+function Effects.surface(point:Vector3,normal:Vector3,color:Color3,kind:string,mine:boolean,mastery:number?,stars:number?)
 	local level=mastery or 1
 	local fire=kind=="Projectile"
 	local water=kind=="Stream"
 	local size=if fire then 10 elseif water then 3 elseif kind=="Charged" then 7 else 4.5
-	size*=1+.14*(level-1)
+	size*=(1+.14*(level-1))*(1+.09*((stars or 1)-1))
 	local at=point+normal*.08
 	local frame=CFrame.lookAlong(at,normal,if math.abs(normal.Y)>.98 then Vector3.xAxis else up)
 	animate(if fire then .66 elseif water then .21 else .34,function(folder)
@@ -120,8 +146,8 @@ function Effects.surface(point:Vector3,normal:Vector3,color:Color3,kind:string,m
 	end
 end
 
-local function projectile(msg:any,origin:Vector3,color:Color3,level:number)
-	local scale=({1,1.1,1.45,1.57,2.15})[level]
+local function projectile(msg:any,origin:Vector3,color:Color3,level:number,stars:number)
+	local scale=({1,1.1,1.45,1.57,2.15})[level]*(1+.085*(stars-1))
 	local spark,vines=msg.Id=="Spark",msg.Id=="Vines"
 	if spark or vines then scale*=.54 end
 	Audio.playAt(if vines then "Foliage" else "LassoThrow",origin,{pitch=if spark then 1.75 elseif vines then 1.2 else .75})
@@ -131,6 +157,7 @@ local function projectile(msg:any,origin:Vector3,color:Color3,level:number)
 		star.Shape=Enum.PartType.Ball
 		star.Transparency=0
 		star.Position=origin
+		local orbit=constellation(star,color,stars,scale*1.15)
 		Fx.coat(star,color,2.6*scale)
 		local fire=seal(star,color,4.8*scale,if spark then Juice.PFX.lightning elseif vines then Juice.PFX.leaf else Juice.PFX.vortex)
 		local last,nextArc=origin,0
@@ -185,12 +212,13 @@ local function projectile(msg:any,origin:Vector3,color:Color3,level:number)
 			if tangent.Magnitude<.001 then tangent=-up end
 			star.CFrame=CFrame.lookAlong(p,tangent,if math.abs(tangent.Unit.Y)>.98 then Vector3.xAxis else up)*CFrame.Angles(0,0,t*13)
 			fire.CFrame=star.CFrame
+			if orbit then orbit(star.CFrame,-t*6) end
 			if crown then crown.CFrame=star.CFrame*CFrame.Angles(.8,0,-t*21) end
 			for i,chip in debris do
 				chip.CFrame=star.CFrame*CFrame.Angles(0,0,i*math.pi/3)*CFrame.new(2.1,0,i*.51)*CFrame.Angles(t*7,i,t*3)
 			end
 			if a==1 then
-				if msg.Normal then Effects.surface(goal,msg.Normal,color,"Projectile",msg.UserId==Players.LocalPlayer.UserId,level)
+				if msg.Normal then Effects.surface(goal,msg.Normal,color,"Projectile",msg.UserId==Players.LocalPlayer.UserId,level,stars)
 				else Juice.burst(p,color,13,"spark") end
 			end
 			return true
@@ -198,8 +226,8 @@ local function projectile(msg:any,origin:Vector3,color:Color3,level:number)
 	end)
 end
 
-local function streamFx(msg:any,char:Model?,hand:BasePart?,color:Color3,level:number)
-	local scale=({1,1.08,1.4,1.55,2.1})[level]
+local function streamFx(msg:any,char:Model?,hand:BasePart?,color:Color3,level:number,stars:number)
+	local scale=({1,1.08,1.4,1.55,2.1})[level]*(1+.09*(stars-1))
 	local uid=msg.UserId
 	local pose=if char then Feedback.hold(char) else nil
 	local duration=Spells.Defs[msg.Id].Duration+Spells.form(level,msg.Id,"Duration",0)
@@ -212,6 +240,7 @@ local function streamFx(msg:any,char:Model?,hand:BasePart?,color:Color3,level:nu
 	task.delay(duration+.2,stop)
 	animate(duration,function(folder)
 		local source=part(folder,color,Vector3.one)
+		local orbit=constellation(folder,color,stars,1.45*scale)
 		local tip=part(folder,color,Vector3.one)
 		local rune=seal(folder,color,4*scale,Juice.PFX.ritual)
 		local spiral=seal(folder,white,2.7,Juice.PFX.wind)
@@ -249,7 +278,7 @@ local function streamFx(msg:any,char:Model?,hand:BasePart?,color:Color3,level:nu
 			goal=if msg.Normal then dest else goal:Lerp(dest,1-math.exp(-26*(t-prev)))
 			if msg.Normal and t>=nextSplash then
 				nextSplash=t+.18
-				Effects.surface(goal,msg.Normal,color,"Stream",false,level)
+				Effects.surface(goal,msg.Normal,color,"Stream",false,level,stars)
 			end
 			prev=t
 			local origin=if hand and hand.Parent then hand.Position else msg.Origin
@@ -257,6 +286,7 @@ local function streamFx(msg:any,char:Model?,hand:BasePart?,color:Color3,level:nu
 			local frame=CFrame.lookAt(origin,goal)*CFrame.Angles(0,0,t*10)
 			if pose then pose.direction=frame.LookVector end
 			source.CFrame=frame
+			if orbit then orbit(frame*CFrame.new(0,0,-1),-t*5) end
 			local distance=(goal-origin).Magnitude
 			local function helix(u:number)
 				local angle=math.pi*4*u-t*11
@@ -277,22 +307,24 @@ local function streamFx(msg:any,char:Model?,hand:BasePart?,color:Color3,level:nu
 	end)
 end
 
-local function bloom(base:Vector3,height:number,heal:number,color:Color3,mine:boolean)
+local function bloom(base:Vector3,height:number,heal:number,color:Color3,mine:boolean,stars:number)
 	Fx.heal(base,height,color)
 	if mine and heal>0 then Juice.worldText(base+up*(height+1),"+"..heal,color,36) end
 	animate(1.15,function(folder)
 		local petals={}
-		for i=1,9 do
+		local orbit=constellation(folder,color,stars,3.2+.23*stars)
+		for i=1,7+2*stars do
 			local leaf=part(folder,color:Lerp(white,i%3*.22),Vector3.one)
 			leaf.Shape=Enum.PartType.Ball
 			table.insert(petals,leaf)
 		end
 		return function(a,t)
 			local open=1-(1-a)^5
+			if orbit then orbit(CFrame.new(base+up*(.22+a*height))*CFrame.Angles(-math.pi/2,0,0),t*4) end
 			for i,p in petals do
-				p.Size=Vector3.new(.87,.1,2.5)*math.max(.06,open)
+				p.Size=Vector3.new(.87,.1,2.5+.23*(stars-1))*math.max(.06,open)
 				p.Transparency=.28+.72*a^2
-				p.CFrame=CFrame.new(base+up*(.18+2*a*a))*CFrame.Angles(0,i*math.pi*2/9+t,0)
+				p.CFrame=CFrame.new(base+up*(.18+2*a*a))*CFrame.Angles(0,i*math.pi*2/#petals+t,0)
 					*CFrame.Angles(1.25-open+.63*a,0,0)*CFrame.new(0,0,-1.66*open)
 			end
 			return true
@@ -300,7 +332,7 @@ local function bloom(base:Vector3,height:number,heal:number,color:Color3,mine:bo
 	end)
 end
 
-function Effects.show(msg:any,wild:Model?,pet:any,allies:{Vector3}?)
+function Effects.show(msg:any,wild:Model?,pet:any,allies:{Vector3}?,stars:number)
 	local id,phase,uid=msg.Id,msg.Phase,msg.UserId
 	local def=Spells.Defs[id]
 	if not def then return end
@@ -324,7 +356,7 @@ function Effects.show(msg:any,wild:Model?,pet:any,allies:{Vector3}?)
 			at=cf.Position
 			local ground=at-up*size.Y*.5
 			local radius=math.clamp(math.max(size.X,size.Z)*.5,1,7)
-			local count=if level>=5 then 6 elseif level>=3 then 4 else 2
+			local count=(if level>=5 then 6 elseif level>=3 then 4 else 2)+stars-1
 			if id=="Vines" then
 				Rx.vines(ground,size.Y,radius,count,id)
 				Audio.playAt("Foliage",at,{pitch=.84})
@@ -341,7 +373,7 @@ function Effects.show(msg:any,wild:Model?,pet:any,allies:{Vector3}?)
 		elseif big then
 			Fx.spell(at,color,true)
 			local ground=wild:GetPivot().Position
-			Fx.shockwave(ground,color,6+level)
+			Fx.shockwave(ground,color,6+level+stars-1)
 			if level>=3 then Fx.impact(at,color,1.3) end
 			if level>=5 then Fx.groundBreak(ground,color,13) end
 			Audio.playAt("CaptureHit",at,{pitch=.67})
@@ -365,12 +397,12 @@ function Effects.show(msg:any,wild:Model?,pet:any,allies:{Vector3}?)
 		local delta=if msg.Goal then msg.Goal-msg.Origin else up
 		Feedback.cast(char,if delta.Magnitude>.01 then delta.Unit else up,mine,false,id,color,level)
 	end
-	if kind=="Stream" then streamFx(msg,char,hand,color,level) return end
+	if kind=="Stream" then streamFx(msg,char,hand,color,level,stars) return end
 	if kind=="Projectile" then
-		projectile(msg,origin,color,level)
+		projectile(msg,origin,color,level,stars)
 	elseif kind=="Heal" then
 		local team=Spells.form(level,id,"Team",false)
-		if pet then bloom(pet.Pos,pet.Height,msg.Heal or 0,color,mine and not team) end
+		if pet then bloom(pet.Pos,pet.Height,msg.Heal or 0,color,mine and not team,stars) end
 		if level>=3 then
 			local centerPos=if char then char:GetPivot().Position-up*2.7 elseif pet then pet.Pos else nil
 			if centerPos then
@@ -393,7 +425,7 @@ function Effects.show(msg:any,wild:Model?,pet:any,allies:{Vector3}?)
 		end
 		if char then
 			local base=char:GetPivot().Position-up*2.8
-			bloom(base,5,msg.Tamer,color,mine)
+			bloom(base,5,msg.Tamer,color,mine,stars)
 			Audio.playAt("Sparkle",base,{pitch=1.34})
 		end
 	elseif kind=="Buff" and pet then
@@ -405,17 +437,19 @@ function Effects.show(msg:any,wild:Model?,pet:any,allies:{Vector3}?)
 			local rune=seal(folder,color,math.clamp(pet.Height+2,4,10),Juice.PFX.ritual)
 			local halo=if level>=3 then seal(folder,color,pet.Height+3,Juice.PFX.wind) else nil
 			local outer=if level>=5 then seal(folder,color:Lerp(white,.4),pet.Height+5,Juice.PFX.hexagon) else nil
+			local orbit=constellation(folder,color,stars,math.clamp(pet.Height*.6+1,2,6))
 			local nextBolt=0
 			return function(a,t)
 				if buffs[uid]~=msg or not pet.Model.Parent or a>=1 then
 					if buffs[uid]==msg then buffs[uid]=nil end
 					return false
 				end
+				if orbit then orbit(CFrame.new(pet.Pos+up*pet.Height*(.4+.14*math.sin(t*3)))*CFrame.Angles(-math.pi/2,0,0),t*3) end
 				rune.CFrame=CFrame.new(pet.Pos+up*.15)*CFrame.Angles(-math.pi/2,0,t*2)
 				if halo then halo.CFrame=CFrame.new(pet.Pos+up*(.6+.4*math.sin(t*5)))*CFrame.Angles(-math.pi/2,0,-t*4) end
 				if outer then outer.CFrame=CFrame.new(pet.Pos+up*(pet.Height*.56))*CFrame.Angles(-math.pi/2+.24,0,t*4) end
 				if t>=nextBolt then
-					nextBolt=t+.42
+					nextBolt=t+.42-.045*(stars-1)
 					Juice.burst(pet.Pos+up*pet.Height*.5,color,2,"lightning",.7)
 				end
 				return true

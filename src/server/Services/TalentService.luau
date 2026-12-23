@@ -43,6 +43,12 @@ local function publish(player: Player)
 	end
 end
 
+-- Tem a passiva (Config.Talents.Passives)?
+function TalentService.has(player: Player, id: string): boolean
+	local data = DataService.get(player)
+	return data ~= nil and Talents.has(data.Talents, id)
+end
+
 -- Bônus somado de um atributo da árvore (0 sem perfil).
 function TalentService.bonus(player: Player, stat: string): number
 	local data = DataService.get(player)
@@ -83,7 +89,7 @@ local function learn(player: Player, rawId: unknown)
 	end
 	local why = Talents.blocker(data.Talents, rawId)
 	if why == "Locked" then
-		SyncService.notify(player, "talent.n.locked", { n = Talents.TierPoints[node.Tier] }, "error")
+		SyncService.notify(player, "talent.n.locked", { n = Talents.tierNeed(node.Branch, node.Tier) }, "error")
 		return
 	elseif why then
 		return

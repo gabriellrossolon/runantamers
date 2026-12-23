@@ -130,13 +130,13 @@ function Entrance.roots(move: string, ground: Vector3, radius: number)
 	end
 end
 
-function Entrance.launch(id: string, point: Vector3, travel: number)
+function Entrance.launch(d: any, point: Vector3, travel: number, color: Color3)
 	if not visible(point) then return end
-	if id == "BoulderDrop" then
+	if d.Entry == "Meteor" then
 		-- A rocha ganha velocidade durante a queda e alcança o alvo no contato.
 		local a = anchor(point+up*11)
-		local stone = emitter(a,rock,white,travel,seq(2.5,5.6))
-		stone.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid2x2
+		local stone = emitter(a,if d.Slow then rock else star,color,travel,seq(2.5,5.6))
+		if d.Slow then stone.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid2x2 end
 		stone.FlipbookMode = Enum.ParticleFlipbookMode.Random
 		stone.RotSpeed,stone.LightEmission = range(165),0
 		stone.Transparency = seq(0)
@@ -147,24 +147,34 @@ function Entrance.launch(id: string, point: Vector3, travel: number)
 		lines.Speed = range(30,40)
 		lines.SpreadAngle = Vector2.new(12,12)
 		lines:Emit(8)
-	elseif id == "Eclipse" then
+	elseif d.Entry == "Rift" then
 		eclipse(anchor(point),travel,true)
-	elseif id == "Heartwood" or id == "RootQuake" or id == "SproutSlam" then
-		local e = emitter(anchor(point),wind,rgb(180,254,92),travel,seq(9,1))
+	elseif d.Entry == "Slam" or d.Entry == "Sprout" then
+		local e = emitter(anchor(point),wind,color,travel,seq(9,1))
 		e.RotSpeed = range(-320)
 		e:Emit(2)
 	end
 end
 
-function Entrance.contact(id: string, ground: Vector3, pos: Vector3, color: Color3, index: number, final: boolean)
+function Entrance.contact(d: any, ground: Vector3, pos: Vector3, color: Color3, index: number, final: boolean)
 	if not visible(pos) then return end
-	if id == "RoseLanding" then
+	if d.Root then
+		Entrance.roots("Thorns",ground,4)
+		Fx.shockwave(ground,color,5)
+	elseif d.Entry == "Meteor" and d.Vulnerable then
+		Fx.groundBreak(ground,color,6)
+		Fx.spell(pos,color,true)
+	elseif d.Haste then
+		Fx.shockwave(ground,color,5)
+		Fx.shockwave(ground+up*.6,color,8)
+		if d.Entry == "Sprout" then leaves(anchor(ground),color,10) end
+	elseif d.Thorns then
 		Entrance.roots("Thorns",ground,5)
 		Fx.shockwave(ground,color,7)
 		leaves(anchor(ground+up*.45),rgb(255,137,210),22)
-	elseif id == "Heartwood" then
+	elseif d.Fortify and not d.Taunt then
 		Entrance.roots("Quake",ground,8)
-	elseif id == "SproutSlam" then
+	elseif d.TeamHeal then
 		local mint = rgb(86,230,97)
 		Fx.shockwave(ground,mint,7)
 		leaves(anchor(ground+up*.45),mint,21)
@@ -177,7 +187,7 @@ function Entrance.contact(id: string, ground: Vector3, pos: Vector3, color: Colo
 			sprout.Drag = 3
 			sprout:Emit(2)
 		end
-	elseif id == "RootQuake" then
+	elseif d.Taunt then
 		Fx.groundBreak(ground,rgb(255,165,71),7)
 		for i=1,6 do
 			local angle = i*math.pi/3
@@ -186,7 +196,7 @@ function Entrance.contact(id: string, ground: Vector3, pos: Vector3, color: Colo
 				root(ground+dir*3.6,dir,if i%2==0 then 5.2 else 3.8,rgb(128,234,55))
 			end)
 		end
-	elseif id == "BoulderDrop" then
+	elseif d.Entry == "Meteor" then
 		Fx.groundBreak(ground,rgb(255,178,77),9)
 		local dust = emitter(anchor(ground+up*.6),smoke,rgb(212,170,121),.82,seq(3,6))
 		dust.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
@@ -195,7 +205,7 @@ function Entrance.contact(id: string, ground: Vector3, pos: Vector3, color: Colo
 		dust.Speed, dust.Drag = range(14,23),3
 		dust.SpreadAngle = Vector2.new(78,78)
 		dust:Emit(7)
-	elseif id == "GaleStrike" then
+	elseif d.Kind == "Dash" then
 		local slash = emitter(anchor(pos),wind,rgb(130,255,238),.36,seq(4,13))
 		slash.Rotation = range(if index%2==0 then 135 else 30)
 		slash.RotSpeed = range(if index%2==0 then 390 else -390)
@@ -205,7 +215,7 @@ function Entrance.contact(id: string, ground: Vector3, pos: Vector3, color: Colo
 			Fx.shockwave(ground,color,7)
 			leaves(anchor(pos),rgb(96,228,174),12)
 		end
-	elseif id == "SporeAmbush" then
+	elseif d.Poison then
 		local a = anchor(pos)
 		local pink = rgb(255,106,174)
 		local spores = emitter(a,"rbxassetid://17086075673",pink,.86,seq({key(0,.1),key(.21,.78,.4),key(1,.06)}))
@@ -219,9 +229,10 @@ function Entrance.contact(id: string, ground: Vector3, pos: Vector3, color: Colo
 			cloud:Emit(1)
 			Fx.shockwave(ground,pink,6)
 		end
-	elseif id == "Eclipse" then
+	elseif d.Entry == "Rift" then
 		local a = anchor(pos)
 		eclipse(a,.48,false)
+		Fx.shockwave(ground,color,5)
 		task.delay(.24,function()
 			if not a.Parent then return end
 			Fx.shockwave(ground,violet,9)

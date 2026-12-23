@@ -81,7 +81,67 @@ local function stitchX(parent: Instance, at: CFrame, size: number)
 	end
 end
 
+-- Espantalho modelado (Meshy, low poly facetado): ServerStorage.Props.TrainingDummy, com as
+-- MeshParts "Stand" (base de cogumelo) e "Body" (resto), base em y = 0 e frente em -Z.
+-- Sem o modelo no place, cai no boneco de peças (buildParts).
+local TEMPLATE_PATH = { "Props", "TrainingDummy" }
+local SWAY_HEIGHT = 1.6 -- topo da base: o corpo balança em volta daqui
+
+local function template(): Model?
+	local node: Instance? = game:GetService("ServerStorage")
+	for _, name in TEMPLATE_PATH do
+		node = node and node:FindFirstChild(name)
+	end
+	if node and node:IsA("Model") and node:FindFirstChild("Stand") and node:FindFirstChild("Body") then
+		return node
+	end
+	return nil
+end
+
+local function buildMesh(src: Model, at: CFrame): Model
+	local model = Instance.new("Model")
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	model.Name = "TrainingDummy"
+	local _, size = src:GetBoundingBox()
+	local root = part(model, "Root", {
+		Size = Vector3.new(3.2, size.Y, 3.2), CFrame = at * CFrame.new(0, size.Y / 2, 0), CanCollide = false, CastShadow = false,
+	})
+	root.Transparency = 1
+	model.PrimaryPart = root
+	local origin = src:GetPivot()
+	local function place(mesh: BasePart, parent: Instance)
+		local p = mesh:Clone()
+		p.CFrame = at * origin:ToObjectSpace(mesh.CFrame)
+		p.Anchored = true
+		p.CanTouch = false
+		p.Parent = parent
+	end
+	local stand = Instance.new("Model")
+	stand.Name = "Stand"
+	stand.Parent = model
+	place(src:FindFirstChild("Stand") :: BasePart, stand)
+	local body = Instance.new("Model")
+	body.Name = "Body"
+	body.Parent = model
+	local pivot = part(body, "Pivot", {
+		Size = Vector3.new(0.4, 0.4, 0.4), CFrame = at * CFrame.new(0, SWAY_HEIGHT, 0), CanQuery = false, CastShadow = false,
+	})
+	pivot.Transparency = 1
+	body.PrimaryPart = pivot
+	place(src:FindFirstChild("Body") :: BasePart, body)
+	return model
+end
+
 function DummyFactory.build(at: CFrame): Model
+	local src = template()
+	local model = if src then buildMesh(src, at) else DummyFactory.buildParts(at)
+	model:SetAttribute("Dummy", true)
+	model:SetAttribute("SpawnId", "Dummy")
+	model:SetAttribute("Base", at)
+	return model
+end
+
+function DummyFactory.buildParts(at: CFrame): Model
 	local model = Instance.new("Model")
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic -- chega inteiro no cliente
 	model.Name = "TrainingDummy"
@@ -220,10 +280,6 @@ function DummyFactory.build(at: CFrame): Model
 		Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.24, 1.6, 1.6), CFrame = hat * CFrame.new(0, 0.2, 0) * CFrame.Angles(0, 0, math.rad(90)),
 		Color = RED,
 	})
-
-	model:SetAttribute("Dummy", true)
-	model:SetAttribute("SpawnId", "Dummy")
-	model:SetAttribute("Base", at)
 	return model
 end
 

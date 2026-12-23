@@ -31,6 +31,11 @@ function Commands.mount(want: boolean)
 	send("Mount", want)
 end
 
+-- Retorno à cidade: começar (true) ou cancelar (false) a canalização.
+function Commands.recall(want: boolean)
+	send("Recall", want)
+end
+
 -- Combate
 function Commands.castSkill(slot: number)
 	send("BattleSkill", slot)
@@ -127,13 +132,29 @@ function Commands.dodge()
 	send("Dodge")
 end
 
--- Ovo inicial
-function Commands.hatchEgg()
-	send("HatchEgg")
+-- Ovos (Config.Eggs): incubadoras do Jardim, ninhos da Floresta e loja da Mel.
+function Commands.hatchEgg(slot: number)
+	send("HatchEgg", slot)
 end
 
 function Commands.takeEgg()
 	send("TakeEgg")
+end
+
+function Commands.incubateEgg(slot: number, typeId: string)
+	send("IncubateEgg", slot, typeId)
+end
+
+function Commands.unlockIncubator(slot: number)
+	send("UnlockIncubator", slot)
+end
+
+function Commands.buyEgg(typeId: string)
+	send("BuyEgg", typeId)
+end
+
+function Commands.takeNest(index: number)
+	send("TakeNest", index)
 end
 
 -- Hospital: tratar o time na cápsula (servidor valida tudo)
